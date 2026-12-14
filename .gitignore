@@ -7,7 +7,6 @@ dist/
 .vite/
 directions/
 /AGENTS.md
-CHANGELOG.md
 
 # Logs
 npm-debug.log*

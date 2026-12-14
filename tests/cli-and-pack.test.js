@@ -9,6 +9,7 @@ import {
 	readdirSync,
 	readFileSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -266,13 +267,22 @@ test('W09 npm pack excludes internal directions/spikes/tests/AGENTS, and unpacke
 		assert.ok(existsSync(join(pkgDir, 'cli/index.js')));
 
 		const sharedNodeModules = join(workDir, 'node_modules');
+		mkdirSync(sharedNodeModules, { recursive: true });
 		const rootNm = join(ROOT, 'node_modules');
-		cpSync(rootNm, sharedNodeModules, {
-			recursive: true,
-			filter: (src) =>
-				!src.endsWith('.vite') &&
-				!src.includes(`${join(rootNm, '.vite')}`),
-		});
+		for (const entry of readdirSync(rootNm, { withFileTypes: true })) {
+			if (
+				!entry.isDirectory() ||
+				entry.name.startsWith('.') ||
+				entry.name === 'htmlxl'
+			) {
+				continue;
+			}
+			symlinkSync(
+				join(rootNm, entry.name),
+				join(sharedNodeModules, entry.name),
+				process.platform === 'win32' ? 'junction' : 'dir',
+			);
+		}
 		cpSync(pkgDir, join(sharedNodeModules, 'htmlxl'), { recursive: true });
 
 		const installedCli = join(sharedNodeModules, 'htmlxl/cli/index.js');

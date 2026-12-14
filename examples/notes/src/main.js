@@ -91,14 +91,46 @@ async function mountNotes(app) {
 	layout.append(listEl, editorEl);
 	root.append(header, statusBar, alertBar, layout);
 
+	let statusNote = '';
+
 	function showError(msg) {
 		alertBar.textContent = msg;
 		alertBar.hidden = !msg;
 	}
 
+	function formatStatusSummary(s) {
+		const rev = s.revisions.database;
+		if (s.file === 'failed' || s.checkpoint === 'failed') {
+			return `Save failed (rev ${rev}) — check error above`;
+		}
+		if (s.storageMode === 'read-only') {
+			return `Read-only mode (rev ${rev})`;
+		}
+		if (s.storageMode === 'manual-only') {
+			return `Manual-only mode (browser storage unavailable · rev ${rev}) — click Save HTML`;
+		}
+		if (s.file === 'saving' || s.checkpoint === 'saving') {
+			return `Saving… (rev ${rev})`;
+		}
+		if (s.file === 'download-requested') {
+			return `Download requested (rev ${rev}) — keep the downloaded .html file`;
+		}
+		if (s.file === 'saved') {
+			return `Saved to HTML file (rev ${rev})`;
+		}
+		if (s.file === 'dirty') {
+			if (s.database === 'pending' || s.draft === 'saved') {
+				return `Draft saved in browser (rev ${rev}) — click Checkpoint or Save HTML`;
+			}
+			return `Checkpoint saved in browser (rev ${rev}) — click Save HTML to export file`;
+		}
+		return `Ready · Up to date (rev ${rev})`;
+	}
+
 	function renderStatus() {
 		const s = app.storage.getStatus();
-		statusBar.textContent = `mode=${s.storageMode} | draft=${s.draft} | db=${s.database} | checkpoint=${s.checkpoint} | file=${s.file} | rev(db=${s.revisions.database}, cp=${s.revisions.checkpoint}, file=${s.revisions.file})`;
+		const base = formatStatusSummary(s);
+		statusBar.textContent = statusNote ? `${base} · ${statusNote}` : base;
 	}
 
 	function renderList() {
@@ -188,8 +220,14 @@ async function mountNotes(app) {
 		}
 	}
 
-	titleInput.addEventListener('input', stageCurrentNoteEdit);
-	contentInput.addEventListener('input', stageCurrentNoteEdit);
+	titleInput.addEventListener('input', () => {
+		statusNote = '';
+		stageCurrentNoteEdit();
+	});
+	contentInput.addEventListener('input', () => {
+		statusNote = '';
+		stageCurrentNoteEdit();
+	});
 
 	deleteBtn.addEventListener('click', async () => {
 		if (!selectedId) return;
@@ -206,6 +244,7 @@ async function mountNotes(app) {
 
 	cpBtn.addEventListener('click', async () => {
 		showError('');
+		statusNote = '';
 		try {
 			await app.storage.checkpoint();
 			await reloadNotes();
@@ -215,15 +254,23 @@ async function mountNotes(app) {
 		}
 	});
 
-	saveBtn.addEventListener('click', async () => {
+	saveBtn.addEventListener('click', () => {
 		showError('');
-		try {
-			await app.storage.save();
-			await reloadNotes();
-			renderStatus();
-		} catch (err) {
-			showError(err.message);
-		}
+		statusNote = '';
+		app.storage
+			.save()
+			.then(async (res) => {
+				if (res?.status === 'cancelled') {
+					statusNote = 'Save cancelled (browser data preserved)';
+				} else if (res?.status === 'saved') {
+					statusNote = `Written to ${res.filename || 'HTML file'}`;
+				}
+				await reloadNotes();
+				renderStatus();
+			})
+			.catch((err) => {
+				showError(err.message);
+			});
 	});
 
 	const onStatusChange = () => renderStatus();

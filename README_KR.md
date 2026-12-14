@@ -7,7 +7,7 @@
 
 **1004XL**에서 만든, 선택적 포터블 SQLite 영속성을 갖춘 **단일 독립 실행 HTML 애플리케이션(Self-Contained HTML App)** 구축용 모듈형 · AI-Agent-First 프레임워크입니다.
 
-> **릴리스 안내 (`v0.1.0`):** `htmlxl`의 첫 공개 MVP 릴리스입니다. Primary 검증 환경은 Windows 데스크톱 Chrome 및 Edge (`file://`, 오프라인)이며, 현재 플랫폼 지원 등급과 저장소 한계는 [지원 플랫폼 및 제한사항](docs/LIMITATIONS.md)을 참고하세요.
+> **릴리스 안내 (`v0.1.1`):** `htmlxl` 최신 공개 MVP 패치 릴리스입니다. Primary 검증 환경은 Windows 데스크톱 Chrome 및 Edge (`file://`, 오프라인)이며, 현재 플랫폼 지원 등급과 저장소 한계는 [지원 플랫폼 및 제한사항](docs/LIMITATIONS.md)을 참고하세요.
 
 ---
 
@@ -85,8 +85,8 @@ npx htmlxl --version
 ### 옵션 및 규칙
 - `[name]`: 생성할 프로젝트 폴더명(반드시 `--` 옵션 **앞**에 위치). 대화형 터미널에서 생략하면 이름을 물어보며, 비대화형 환경에서 생략 시 0이 아닌 종료 코드로 실패합니다. 비어 있지 않은 기존 폴더는 절대 덮어쓰지 않습니다.
 - `--with <module ...>`: 공백으로 구분해 여러 공식 모듈 선택 가능(다음 `--` 옵션 전까지 인식, 중복 자동 제거).
-  - `v0.1.0` 구현 모듈: `sqlite` (`profile: 'stateful'` 설정 및 `src/database/schema.sql`, `src/database/migrations/` 스캐폴딩).
-  - 후속 MVP 예정 모듈(`document`, `router`, `d1`, `encryption`)은 `v0.1.0`에 미포함이며, 요청 시 가짜 성공 없이 명시적 오류로 중단됩니다(`sqlite` 없이 `document`만 지정 시 R04 안내 문구 출력).
+  - `v0.1.1` 구현 모듈: `sqlite` (`profile: 'stateful'` 설정 및 `src/database/schema.sql`, `src/database/migrations/` 스캐폴딩).
+  - 후속 MVP 예정 모듈(`document`, `router`, `d1`, `encryption`)은 `v0.1.1`에 미포함이며, 요청 시 가짜 성공 없이 명시적 오류로 중단됩니다(`sqlite` 없이 `document`만 지정 시 R04 안내 문구 출력).
 - `--template <name>`: 시작 보일러플레이트 선택(기본값: `base`).
 - `validate [target]`: `dist` 디렉터리(기본값 `dist`) 또는 지정한 `.html` 파일을 검사하여 단일 HTML 여부, `#htmlxl-manifest`, `#htmlxl-database`, `#htmlxl-licenses`, CSP 스크립트/스타일 해시, 금지된 외부 리소스를 검증합니다.
 
@@ -349,16 +349,16 @@ HtmlXL은 브라우저 임시 반영과 실제 디스크 `.html` 파일 쓰기 �
 
 ## 지원 플랫폼 및 제한사항
 
-| 등급 | 환경 | `v0.1.0` 검증 상태 |
+| 등급 | 환경 | `v0.1.1` 검증 상태 |
 |---|---|---|
 | Primary | Windows 11 데스크톱 — Google Chrome (`158`), Microsoft Edge (`159`) 오프라인 `file://` | Headless CDP 자동 검증 통과 (`showSaveFilePicker` OS 대화상자 수동 클릭은 별도 확인 필요) |
-| Secondary | macOS / Linux 데스크톱 (Chrome, Edge, Firefox, Safari), Android (Chrome, Samsung Internet) | `v0.1.0` 미검증 |
+| Secondary | macOS / Linux 데스크톱 (Chrome, Edge, Firefox, Safari), Android (Chrome, Samsung Internet) | `v0.1.1` 미검증 |
 | Best Effort | iOS / iPadOS Safari 및 기타 최신 브라우저 | 미검증 (`showSaveFilePicker` 미지원 환경에서는 다운로드 폴백 동작) |
 | Unsupported | 인앱 웹뷰, IE 및 ESM / Dedicated Worker / WebAssembly 미지원 구형 브라우저 | 미지원 |
 
 주요 제약 사항(자세한 내용: [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md)):
 - Chromium 계열 브라우저는 로컬 `file://` 경로를 하나의 공유 origin으로 취급합니다. HtmlXL은 `htmlxl:{appId}:{documentId}:...` 키 격리와 계보(lineage) 검증으로 충돌을 막습니다.
-- `v0.1.0`에서는 로컬 Draft, IndexedDB 스냅샷, HTML 내장 SQLite 바이너리가 평문으로 저장됩니다(암호화는 후속 후보). 비밀 키나 API 토큰을 포함하지 마세요.
+- `v0.1.1`에서는 로컬 Draft, IndexedDB 스냅샷, HTML 내장 SQLite 바이너리가 평문으로 저장됩니다(암호화는 후속 후보). 비밀 키나 API 토큰을 포함하지 마세요.
 - OS/브라우저 강제 종료 상황에서는 지연 flush되는 `localStorage`보다 완료(`oncomplete`)된 `IndexedDB` 트랜잭션의 내구성이 훨씬 높습니다.
 
 ---

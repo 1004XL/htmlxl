@@ -1,6 +1,6 @@
 {
 	"name": "htmlxl",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"description": "An opinionated, modular, agent-first framework for building self-contained HTML applications with optional portable SQLite persistence.",
 	"keywords": [
 		"htmlxl",

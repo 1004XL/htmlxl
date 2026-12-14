@@ -7,7 +7,7 @@
 
 An opinionated, modular, agent-first framework for building self-contained standalone HTML applications with optional portable SQLite persistence — by **1004XL**.
 
-> **Release (`v0.1.0`):** Initial public MVP release of `htmlxl`. Primary verification covers Windows Desktop Chrome and Edge (`file://`, offline); see [Supported Platforms & Limitations](docs/LIMITATIONS.md) for current platform tiers and storage boundaries.
+> **Release (`v0.1.1`):** Current public MVP release of `htmlxl`. Primary verification covers Windows Desktop Chrome and Edge (`file://`, offline); see [Supported Platforms & Limitations](docs/LIMITATIONS.md) for current platform tiers and storage boundaries.
 
 ---
 
@@ -85,8 +85,8 @@ npx htmlxl --version
 ### Options & Rules
 - `[name]`: Project folder name (must appear **before** any `--` flags). If omitted in an interactive terminal, the CLI prompts for a name; in non-interactive environments it exits non-zero. Existing non-empty directories are never overwritten.
 - `--with <module ...>`: Space-separated official modules (stopping at the next `--` flag, automatically deduplicated).
-  - Implemented in `v0.1.0`: `sqlite` (selects `profile: 'stateful'` and scaffolds `src/database/schema.sql` + `src/database/migrations/`).
-  - Post-MVP modules (`document`, `router`, `d1`, `encryption`) are **not** included in `v0.1.0` and fail explicitly with a non-zero exit code if requested (requesting `document` without `sqlite` also prints explicit dependency guidance).
+  - Implemented in `v0.1.1`: `sqlite` (selects `profile: 'stateful'` and scaffolds `src/database/schema.sql` + `src/database/migrations/`).
+  - Post-MVP modules (`document`, `router`, `d1`, `encryption`) are **not** included in `v0.1.1` and fail explicitly with a non-zero exit code if requested (requesting `document` without `sqlite` also prints explicit dependency guidance).
 - `--template <name>`: Starter boilerplate selector (default: `base`).
 - `validate [target]`: Validates a `dist` directory (default `dist`) or a specific `.html` artifact for single-file invariants, `#htmlxl-manifest`, `#htmlxl-database`, `#htmlxl-licenses`, CSP script/style hashes, and forbidden external requests/assets.
 
@@ -349,7 +349,7 @@ HtmlXL strictly separates in-browser durability from physical file writes on dis
 
 ## Supported Platforms & Limitations
 
-| Tier | Environment | Status in `v0.1.0` |
+| Tier | Environment | Status in `v0.1.1` |
 |---|---|---|
 | Primary | Windows 11 Desktop — Google Chrome (`158`), Microsoft Edge (`159`) via offline `file://` | Verified in automated headless CDP tests; interactive OS `showSaveFilePicker` dialog click requires manual confirmation |
 | Secondary | macOS / Linux Desktop (Chrome, Edge, Firefox, Safari), Android (Chrome, Samsung Internet) | Not verified in `v0.1.0` |
@@ -358,7 +358,7 @@ HtmlXL strictly separates in-browser durability from physical file writes on dis
 
 Important boundaries (see [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md)):
 - Chrome/Edge treat all `file://` URLs as a single shared origin for `localStorage` and `IndexedDB`; HtmlXL isolates data via `htmlxl:{appId}:{documentId}:...` keys and lineage metadata.
-- Local Drafts, IndexedDB snapshots, and embedded HTML SQLite binaries are **plaintext** in `v0.1.0` (do not embed secrets or API tokens).
+- Local Drafts, IndexedDB snapshots, and embedded HTML SQLite binaries are **plaintext** in `v0.1.1` (do not embed secrets or API tokens).
 - Under sudden hard process kills, completed `IndexedDB` transactions are significantly more durable than lazily-flushed `localStorage`.
 
 ---
