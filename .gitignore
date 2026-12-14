@@ -1,0 +1,25 @@
+# Dependencies and package outputs
+node_modules/
+*.tgz
+
+# Build outputs and Vite cache
+dist/
+.vite/
+directions/
+/AGENTS.md
+CHANGELOG.md
+
+# Logs
+npm-debug.log*
+
+# OS and IDE files
+.DS_Store
+Thumbs.db
+.idea/
+
+# Local Prettier configuration
+.prettierrc
+.prettierignore
+
+# Internal framework design documents (kept locally / private; excluded from public repo & npm)
+START_HERE.md

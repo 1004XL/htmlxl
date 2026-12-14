@@ -1,0 +1,114 @@
+/* HtmlXL Optional Basic System UI Stylesheet (HUI04)
+ * Strictly scoped via :where([data-hxl-component="..."]), zero global resets, zero !important.
+ */
+
+:where([data-hxl-component='save-controls']),
+:where([data-hxl-component='backup-controls']),
+:where([data-hxl-component='save-status']),
+:where([data-hxl-component='storage-settings']),
+:where([data-hxl-component='system-error']) {
+	font: inherit;
+	color: var(--hxl-ui-text, CanvasText);
+}
+
+:where([data-hxl-component='save-controls']) {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--hxl-ui-gap, 0.5rem);
+}
+
+:where([data-hxl-component='save-controls'] button),
+:where([data-hxl-component='backup-controls'] button),
+:where([data-hxl-component='storage-settings'] button),
+:where([data-hxl-component='recovery-controls'] button),
+:where([data-hxl-component='conflict-controls'] button),
+:where([data-hxl-component='system-error'] button) {
+	font: inherit;
+	color: var(--hxl-ui-text, CanvasText);
+	background: var(--hxl-ui-bg, Canvas);
+	border: 1px solid var(--hxl-ui-border, currentColor);
+	border-radius: var(--hxl-ui-radius, 0.25rem);
+	padding: 0.4rem 0.75rem;
+	cursor: pointer;
+}
+
+:where([data-hxl-component='save-controls'] [data-hxl-part='save']) {
+	border-color: var(--hxl-ui-accent, Highlight);
+}
+
+:where([data-hxl-component] button:focus-visible),
+:where([data-hxl-component] select:focus-visible),
+:where([data-hxl-component] input:focus-visible) {
+	outline: 2px solid var(--hxl-ui-accent, Highlight);
+	outline-offset: 2px;
+}
+
+:where([data-hxl-component] button:disabled),
+:where([data-hxl-component] input:disabled),
+:where([data-hxl-component] select:disabled) {
+	opacity: 0.6;
+	cursor: not-allowed;
+}
+
+:where([data-hxl-component='save-status']) {
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--hxl-ui-gap, 0.5rem);
+	padding: 0.25rem 0.5rem;
+	border: 1px solid var(--hxl-ui-border, currentColor);
+	border-radius: var(--hxl-ui-radius, 0.25rem);
+	background: var(--hxl-ui-bg, Canvas);
+}
+
+:where([data-hxl-component='save-status'][data-hxl-state='failed']),
+:where([data-hxl-component='save-status'][data-hxl-state='read-only']),
+:where([data-hxl-component='save-status'][data-hxl-state='manual-only']) {
+	border-color: var(--hxl-ui-danger, #b91c1c);
+}
+
+:where([data-hxl-component='storage-settings']),
+:where([data-hxl-component='backup-controls']) {
+	display: flex;
+	flex-direction: column;
+	gap: var(--hxl-ui-gap, 0.5rem);
+	padding: 0.75rem;
+	border: 1px solid var(--hxl-ui-border, currentColor);
+	border-radius: var(--hxl-ui-radius, 0.25rem);
+	background: var(--hxl-ui-bg, Canvas);
+}
+
+:where([data-hxl-component='recovery-controls'] [data-hxl-part='dialog']),
+:where([data-hxl-component='conflict-controls'] [data-hxl-part='dialog']),
+:where([data-hxl-component='recovery-controls'] [data-hxl-part='panel']),
+:where([data-hxl-component='conflict-controls'] [data-hxl-part='panel']) {
+	max-width: min(36rem, 92vw);
+	max-height: 85vh;
+	overflow: auto;
+	padding: 1rem;
+	color: var(--hxl-ui-text, CanvasText);
+	background: var(--hxl-ui-bg, Canvas);
+	border: 1px solid var(--hxl-ui-border, currentColor);
+	border-radius: var(--hxl-ui-radius, 0.375rem);
+}
+
+:where([data-hxl-component='recovery-controls'] [data-hxl-part='actions']),
+:where([data-hxl-component='conflict-controls'] [data-hxl-part='actions']) {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--hxl-ui-gap, 0.5rem);
+	margin-top: 0.75rem;
+}
+
+:where([data-hxl-component='system-error'] [data-hxl-part='alert']) {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--hxl-ui-gap, 0.5rem);
+	padding: 0.5rem 0.75rem;
+	border: 1px solid var(--hxl-ui-danger, #b91c1c);
+	border-radius: var(--hxl-ui-radius, 0.25rem);
+	background: var(--hxl-ui-bg, Canvas);
+	color: var(--hxl-ui-danger, #b91c1c);
+}

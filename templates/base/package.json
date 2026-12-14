@@ -1,0 +1,23 @@
+{
+	"name": "{{PACKAGE_NAME}}",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"engines": {
+		"node": ">=24.0.0"
+	},
+	"scripts": {
+		"dev": "vite",
+		"build": "vite build",
+		"preview": "vite preview",
+		"lint": "eslint .",
+		"validate": "htmlxl validate dist"
+	},
+	"devDependencies": {
+		"@eslint/js": "{{ESLINT_JS_VERSION}}",
+		"eslint": "{{ESLINT_VERSION}}",
+		"globals": "{{GLOBALS_VERSION}}",
+		"htmlxl": "{{HTMLXL_VERSION}}",
+		"vite": "{{VITE_VERSION}}"
+	}
+}

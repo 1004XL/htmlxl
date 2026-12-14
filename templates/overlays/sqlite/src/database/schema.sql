@@ -1,0 +1,3 @@
+-- Define your application tables here.
+-- HtmlXL manages system metadata tables (__htmlxl_*) automatically.
+-- Sequential schema upgrades belong in src/database/migrations/ (e.g. 0001-to-0002.sql).

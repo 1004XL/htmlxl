@@ -1,0 +1,23 @@
+# HtmlXL Documentation Index
+
+> HtmlXL is an opinionated, modular, agent-first framework for building self-contained standalone HTML applications with optional portable SQLite persistence (Dedicated Web Worker + inline WASM).
+
+## Getting Started & Guides
+- [Consumer Agent Instructions](docs/AGENTS.md): Mandatory contract for AI coding agents building applications with this installed HtmlXL version.
+- [Quick Start](docs/QUICK_START.md): Creating projects with the CLI, running dev/build/validate, and verifying via `file://`.
+- [Architecture](docs/ARCHITECTURE.md): Single-HTML composition, explicit profiles, Dedicated Worker SQLite, and persistence boundaries.
+- [Conventions](docs/CONVENTIONS.md): Pure web standards, DOM/SQL safety rules, and styling contract.
+- [Project Structure](docs/PROJECT_STRUCTURE.md): Standard layout of an HtmlXL application.
+- [Configuration](docs/CONFIGURATION.md): `htmlxl.config.js`, Vite plugin options, and runtime manifest.
+- [Limitations & Security](docs/LIMITATIONS.md): Platform tiers, `file://` storage boundaries, CSP limits, and data safety scope.
+
+## Public API Reference (Implemented MVP Only)
+- [Core Runtime API](docs/api/core.md): `globalThis.HtmlXL`, `start()`, `dispose()`, `info`, `config`, `status`, `capabilities`, `hasModule()`.
+- [SQLite Database API](docs/api/sqlite.md): `HtmlXL.db.all()`, `get()`, `scalar()`, `run()`, `transaction()`, types, and SQL safety guards.
+- [Storage, Self-Save, Recovery & Backup API](docs/api/storage.md): `HtmlXL.storage.stage()`, `checkpoint()`, `save()`, `saveAs()`, `download()`, `backup()`, `import()`, `restore()`, `getStatus()`, `getRecoveryInfo()`, `recover()`, `configure()`.
+- [Headless System UI API](docs/api/system-ui.md): `htmlxl/system-ui` mount helpers, `data-hxl-*` CSS contract, `options.messages`, and `htmlxl/system-ui/basic.css`.
+- [Events & Error Codes](docs/api/events-errors.md): `HtmlXL.events` event payloads and `HtmlXLError` / `ERROR_CODES`.
+
+## Recipes & Examples
+- [Offline Calculator Recipe](docs/recipes/offline-calculator.md): Stateless single-HTML application (`examples/calculator/`).
+- [Stateful Notes Recipe](docs/recipes/stateful-notes.md): SQLite Worker + Draft/Checkpoint + Self-Save application (`examples/notes/`).

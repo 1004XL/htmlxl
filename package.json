@@ -1,0 +1,74 @@
+{
+	"name": "htmlxl",
+	"version": "0.1.0",
+	"description": "An opinionated, modular, agent-first framework for building self-contained HTML applications with optional portable SQLite persistence.",
+	"keywords": [
+		"htmlxl",
+		"single-file",
+		"standalone-html",
+		"offline-first",
+		"local-first",
+		"sqlite",
+		"sqljs",
+		"web-worker",
+		"vite",
+		"vanilla-js"
+	],
+	"author": "1004XL",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/1004XL/htmlxl.git"
+	},
+	"homepage": "https://github.com/1004XL/htmlxl#readme",
+	"bugs": {
+		"url": "https://github.com/1004XL/htmlxl/issues"
+	},
+	"type": "module",
+	"license": "MIT",
+	"engines": {
+		"node": ">=24.0.0"
+	},
+	"bin": {
+		"htmlxl": "./cli/index.js"
+	},
+	"exports": {
+		".": "./runtime/core/index.js",
+		"./sqlite": "./runtime/sqlite/index.js",
+		"./persistence": "./runtime/selfsave/index.js",
+		"./filesystem": "./runtime/filesystem/index.js",
+		"./system-ui": "./runtime/system-ui/index.js",
+		"./system-ui/basic.css": "./runtime/system-ui/basic.css",
+		"./vite": "./vite/index.js"
+	},
+	"files": [
+		"LICENSE",
+		"README.md",
+		"README_KR.md",
+		"CHANGELOG.md",
+		"llms.txt",
+		"docs/",
+		"runtime/",
+		"vite/",
+		"cli/",
+		"templates/",
+		"examples/calculator/",
+		"examples/notes/",
+		"!examples/*/dist/**"
+	],
+	"peerDependencies": {
+		"vite": "^8.0.0"
+	},
+	"scripts": {
+		"lint": "eslint .",
+		"test": "node --test"
+	},
+	"dependencies": {
+		"sql.js": "1.17.0"
+	},
+	"devDependencies": {
+		"@eslint/js": "10.0.1",
+		"eslint": "10.17.0",
+		"globals": "17.15.0",
+		"vite": "8.4.2"
+	}
+}
