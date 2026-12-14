@@ -41,7 +41,7 @@ test('package.json maintains approved boundaries, implemented exports/bin, and e
 	);
 	assert.equal(pkg.engines?.node, '>=24.0.0');
 	assert.ok(Array.isArray(pkg.files));
-	assert.equal(pkg.bin?.htmlxl, './cli/index.js');
+	assert.equal(pkg.bin?.htmlxl, 'cli/index.js');
 	assert.ok(
 		existsSync(resolve(ROOT, pkg.bin.htmlxl)),
 		'CLI bin entry must exist on disk',
