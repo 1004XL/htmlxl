@@ -5,7 +5,7 @@
 > **Build software. Ship one HTML.**
 > **Your software. Your data. One file.**
 
-An opinionated, modular, agent-first framework for building self-contained standalone HTML applications with optional portable SQLite persistence — by **1004XL**.
+An opinionated, modular, agent-first framework for building self-contained standalone HTML applications with optional portable SQLite persistence, static HTTPS hosting, Cloudflare D1 remote storage, and zero-dependency client-side Web Crypto encryption — by **1004XL**.
 
 > **Release (`v0.2.0`):** Adds optional `https` static hosting, `d1` Cloudflare Worker adapter, and `protect` Web Crypto encryption modules (`--with sqlite protect`, `--with https`, `--with https d1`, `--with https protect d1`) alongside `mountProtectGate` / `mountProtectSettings` Headless System UI. Primary verification covers Windows Desktop Chrome and Edge (`file://` offline + local HTTP); see [Supported Platforms & Limitations](docs/LIMITATIONS.md) for current platform tiers and security boundaries.
 
@@ -24,7 +24,9 @@ An opinionated, modular, agent-first framework for building self-contained stand
   - [SQLite Database (`HtmlXL.db`)](#sqlite-database-htmlxldb)
   - [Persistence, Self-Save, Backup & Recovery (`HtmlXL.storage`)](#persistence-self-save-backup--recovery-htmlxlstorage)
   - [Schema Migrations (`src/database/migrations/`)](#schema-migrations-srcdatabasemigrations)
-  - [Optional Modules: `https`, `d1` & `protect`](#optional-modules-https-d1--protect)
+  - [Static HTTPS Hosting (`HtmlXL.https`)](#static-https-hosting-htmlxlhttps)
+  - [Cloudflare D1 Adapter (`HtmlXL.d1`)](#cloudflare-d1-adapter-htmlxld1)
+  - [Client-Side Encryption (`HtmlXL.protect`)](#client-side-encryption-htmlxlprotect)
 - [Headless System UI (`htmlxl/system-ui`)](#headless-system-ui-htmlxlsystem-ui)
 - [Save Status Honesty](#save-status-honesty)
 - [Offline `file://` Verification](#offline-file-verification)
@@ -38,10 +40,10 @@ An opinionated, modular, agent-first framework for building self-contained stand
 
 ## Core Principles
 
-- **Single HTML output:** Vite bundles your entire application (ESM JavaScript, CSS, images/SVGs, and optional SQLite Dedicated Worker + inline WASM) into one standalone `.html` file (`dist/<App>.html`) with zero external asset files or CDN requests.
-- **Explicit modular profiles:** `stateless` builds include Core only—zero SQLite, Worker, WASM, or persistence runtime code. `stateful` apps explicitly opt into `--with sqlite` to run `sql.js` (`3.54.1`) inside a Dedicated Web Worker (no Main Thread SQLite fallback).
+- **Single HTML output:** Vite bundles your entire application (ESM JavaScript, CSS, images/SVGs, and optional SQLite Dedicated Worker + inline WASM) into one standalone `.html` file (`dist/<App>.html`, or `dist/index.html` with `--with https`) with zero external asset files or CDN requests.
+- **Explicit modular profiles & combinations:** `stateless` builds include Core only—zero SQLite, Worker, WASM, or persistence runtime code. Opt in explicitly with `--with sqlite`, `--with https`, `--with d1`, and `--with protect` (enforcing mutual exclusions like `https` ↔ `sqlite` and backend requirements like `protect` → `sqlite | d1`).
 - **Offline by default:** `network.enabled` defaults to `false` with strict `<meta http-equiv="Content-Security-Policy">` SHA-256 hashes computed for all inline executable scripts and styles.
-- **User-owned portable data:** Stateful apps save SQLite binary data back into the standalone HTML file (**Self-Save**) while preserving an immutable initial HTML template captured before app code mutates the live DOM.
+- **User-owned portable & optionally encrypted data:** Stateful apps save SQLite binary data back into the standalone HTML file (**Self-Save**) using an immutable initial HTML template. Add `--with protect` for zero-dependency Web Crypto encryption (`PBKDF2-SHA-256` 600,000 iterations + `AES-256-GCM`) across local SQLite layers or Cloudflare D1 Zero-Knowledge E2EE.
 - **Pure web standards & Agent-First:** ESM JavaScript, HTML5, native DOM APIs, Pure CSS, Vite, and ESLint. No frontend framework, CSS framework, ORM, or mandatory backend. Includes `AGENTS.md`, `docs/AGENTS.md`, and `llms.txt` contracts for AI coding agents.
 
 ---
@@ -66,7 +68,11 @@ npx htmlxl create my-notes --with sqlite
 # 1c. Or create an encrypted offline SQLite app (Web Crypto PBKDF2 + AES-256-GCM)
 npx htmlxl create my-vault --with sqlite protect
 
-# 1d. Or create a static HTTPS app with Cloudflare D1 + Zero-Knowledge E2EE
+# 1d. Or create a single-file static HTTPS web app (outputs dist/index.html)
+npx htmlxl create my-site --with https
+
+# 1e. Or create a static HTTPS app with Cloudflare D1 (and optional Zero-Knowledge E2EE)
+npx htmlxl create my-cloud-app --with https d1
 npx htmlxl create my-cloud-vault --with https protect d1
 
 cd my-notes
@@ -99,7 +105,20 @@ npx htmlxl --version
     - `protect`: Client-side Web Crypto encryption (`HtmlXL.protect`, `PBKDF2-SHA-256` 600k + KEK/DEK + `AES-256-GCM`). **Requires `sqlite` or `d1`** (`MODULE_DEPENDENCY_MISSING`).
   - Unimplemented post-MVP modules (`document`, `router`) fail explicitly with a non-zero exit code if requested (requesting `document` without `sqlite` also prints explicit dependency guidance).
 - `--template <name>`: Starter boilerplate selector (default: `base`).
-- `validate [target]`: Validates a `dist` directory (default `dist`) or a specific `.html` artifact for single-file invariants, `#htmlxl-manifest`, `#htmlxl-database`, `#htmlxl-licenses`, CSP script/style hashes, and forbidden external requests/assets.
+- `validate [target]`: Validates a `dist` directory (default `dist`) or a specific `.html` artifact for single-file invariants, `#htmlxl-manifest`, `#htmlxl-database`, `#htmlxl-licenses`, CSP script/style hashes, Mixed Content (`https`), encrypted envelope integrity (`protect`), and forbidden external requests/assets.
+
+### Module Compatibility Matrix
+
+| CLI Command | Profile | Allowed? | Notes |
+|---|---|---|---|
+| `npx htmlxl create app` | `stateless` | Yes | Core only (0 B SQLite / Worker / WASM / protect / d1) |
+| `npx htmlxl create app --with sqlite` | `stateful` | Yes | Local offline SQLite Worker + Self-Save (`dist/<App>.html`) |
+| `npx htmlxl create app --with sqlite protect` | `stateful` | Yes | 3-layer encrypted local SQLite + optional build-time `seed.sql` |
+| `npx htmlxl create app --with https` | `stateless` | Yes | Static hosting (`dist/index.html`), referrer/SEO meta, Mixed Content guard |
+| `npx htmlxl create app --with https d1` | `stateless` | Yes | Static hosting + Cloudflare Worker D1 RPC adapter |
+| `npx htmlxl create app --with https protect d1` | `stateless` | Yes | Static hosting + Cloudflare D1 + Zero-Knowledge E2EE |
+| `npx htmlxl create app --with https sqlite` | — | **Blocked** | `MODULE_CONFLICT`: static hosts cannot overwrite hosted HTML via Self-Save |
+| `npx htmlxl create app --with protect` | — | **Blocked** | `MODULE_DEPENDENCY_MISSING`: `protect` requires `sqlite` or `d1` |
 
 ---
 
@@ -119,10 +138,13 @@ my-app/
 ├── src/
 │   ├── main.js                 # Imports 'virtual:htmlxl/app' and calls await HtmlXL.start()
 │   ├── styles/main.css         # Application CSS (inlined at build time)
-│   └── database/               # Created only with --with sqlite
-│       ├── schema.sql          # Latest SQLite schema for new HTML documents
+│   ├── d1/                     # Created with --with d1
+│   │   └── transport.js        # Starter Worker RPC transport helper
+│   └── database/               # Created with --with sqlite (or schema reference with --with d1)
+│       ├── schema.sql          # Latest SQLite / D1 schema
+│       ├── seed.sql            # Optional initial seed (encrypted at build time with --with sqlite protect)
 │       └── migrations/         # Sequential SQL upgrades (e.g. 0001-to-0002.sql)
-└── dist/                       # Contains exactly one standalone <App>.html after npm run build
+└── dist/                       # Contains exactly one standalone <App>.html (or index.html with --with https)
 ```
 
 Generated `npm` scripts:
@@ -144,30 +166,45 @@ export default {
 		version: '0.1.0', // Optional; defaults to package.json version
 	},
 	profile: 'stateful', // Required: 'stateless' | 'stateful'
-	modules: ['sqlite'], // Optional on stateful: ['sqlite']; forbidden on stateless
+	modules: ['sqlite', 'protect'], // Official modules: 'sqlite' | 'https' | 'd1' | 'protect'
 	output: {
-		filename: 'MyNotes.html', // Safe .html basename inside dist/
+		filename: 'MyNotes.html', // Safe .html basename inside dist/ (defaults to 'index.html' with 'https')
 	},
 	database: {
-		// Stateful only (forbidden on stateless)
+		// Stateful ('sqlite') only (forbidden on stateless)
 		schema: './src/database/schema.sql',
 		migrations: './src/database/migrations',
+		// seed: './src/database/seed.sql', // Optional: executed & encrypted at build time when 'protect' is active
 		// schemaVersion: 1, // Optional explicit integer (otherwise inferred from migrations or 1)
 	},
 	persistence: {
-		// Stateful only (forbidden on stateless)
+		// Stateful ('sqlite') only (forbidden on stateless)
 		autosave: true, // Periodic IndexedDB checkpoint snapshots
 		checkpointIntervalMs: 60000, // Auto-checkpoint interval in ms (default 60s)
 		autoSaveFile: false, // Optional: auto-write direct handle on checkpoint (default OFF)
 	},
+	// https: { // When 'https' module is enabled (mutually exclusive with 'sqlite')
+	// 	referrer: 'no-referrer',
+	// 	meta: { description: 'Single-file HTTPS app', canonical: 'https://example.com/' },
+	// },
+	// d1: { // When 'd1' module is enabled (requires network.enabled: true + allowedOrigins)
+	// 	endpoint: 'https://api.example.workers.dev/d1',
+	// 	timeoutMs: 15000,
+	// 	auth: 'bearer', // 'none' | 'cookie' | 'bearer' | 'custom'
+	// },
+	// protect: { // When 'protect' module is enabled (requires 'sqlite' or 'd1')
+	// 	mode: 'optional', // 'optional' (default) | 'required'
+	// 	autoLockMinutes: 0, // Default 0 (disabled); positive number enables idle auto-lock
+	// 	kdf: 'pbkdf2', // PBKDF2-SHA-256 (600,000 iterations)
+	// },
 	network: {
 		enabled: false, // Default offline: enforces connect-src 'none' in CSP
-		// allowedOrigins: ['https://api.example.com'], // Bare HTTPS origins only when enabled: true
+		// allowedOrigins: ['https://api.example.workers.dev'], // Bare HTTPS origins only when enabled: true
 	},
 };
 ```
 
-> Unknown configuration fields fail build/startup validation with `CONFIG_INVALID`. `database` and `persistence` fields are forbidden when `profile` is `'stateless'`.
+> Unknown configuration fields, incompatible module combinations (`https` + `sqlite`), missing backends (`protect` without `sqlite`/`d1`), and secret-like keys (`passphrase`, `apiToken`, `secret`, `accountId`, etc.) fail build/startup validation with `CONFIG_INVALID` / `MODULE_CONFLICT` / `MODULE_DEPENDENCY_MISSING`. Pass build-time seed passphrases strictly via the `HTMLXL_PROTECT_PASSPHRASE` environment variable.
 
 ---
 
@@ -273,11 +310,74 @@ Keep `src/database/schema.sql` matching your latest schema for brand-new documen
 - On opening an older embedded HTML document (`PRAGMA user_version < schemaVersion`), HtmlXL preserves a pre-migration snapshot in `IndexedDB` and applies each step atomically inside `BEGIN IMMEDIATE ... COMMIT` with integrity and foreign-key verification.
 - Opening a document from a newer future schema (`user_version > schemaVersion`) or with a missing migration step pauses writes (`schema-migration-blocked`) without auto-downgrading or losing data.
 
-### Optional Modules: `https`, `d1` & `protect`
+### Static HTTPS Hosting (`HtmlXL.https`)
 
-- **Static HTTPS Hosting (`--with https`):** Emits `dist/index.html`, adds `<meta name="referrer">` and escaped SEO/OG metadata, exposes `HtmlXL.https.getInfo()`, and blocks Mixed Content (`http://`) at build/validate time. Mutually exclusive with `sqlite`. See [`docs/api/https.md`](docs/api/https.md).
-- **Cloudflare D1 Adapter (`--with https d1` or `--with d1`):** Connects via named RPC actions (`HtmlXL.d1.invoke()`, `batch()`) to a user-owned Cloudflare Worker backed by D1, enforcing `network.allowedOrigins`, explicit `D1_UNCERTAIN_WRITE` timeout handling, and zero Cloudflare REST API token leaks. See [`docs/api/d1.md`](docs/api/d1.md).
-- **Client-Side Encryption (`--with sqlite protect` or `--with https protect d1`):** Zero-dependency Web Crypto (`PBKDF2-SHA-256` 600,000 iterations + KEK/DEK wrapping + `AES-256-GCM`, `HXLENC\x01`). Encrypts all 3 local SQLite layers (embedded HTML DB, IndexedDB checkpoints, browser Drafts) plus optional build-time `database.seed` (`seed.sql` via `HTMLXL_PROTECT_PASSPHRASE`), rotates DEKs on `changePassphrase()`, and provides `encryptData()` / `decryptData()` for Zero-Knowledge E2EE over D1. See [`docs/api/protect.md`](docs/api/protect.md).
+Available with `--with https`. Tailors single-file output for static HTTPS hosts (Cloudflare Pages, Netlify, Vercel, GitHub Pages) while preserving strict CSP and offline-by-default network rules:
+
+```js
+const env = HtmlXL.https.getInfo();
+// { protocol: 'https:', origin: 'https://...', isHttps: true, isLocalhost: false, isFile: false, isSecureContext: true, referrer: 'no-referrer' }
+```
+
+- **Default `dist/index.html`:** Emits a single self-contained `dist/index.html` with `<meta name="referrer">` and HTML-escaped SEO / Open Graph `<meta>` tags from `https.meta`.
+- **Mixed Content & Manifest Guard:** Build and `htmlxl validate` reject insecure `http://` URLs and external `<link rel="manifest">` files.
+- **No forced host lock-in:** Adding HTTP security header files (`_headers` or `vercel.json` for HSTS / `frame-ancestors` / `X-Content-Type-Options`) is optional and left to the app owner (examples in [`docs/api/https.md`](docs/api/https.md)).
+- **Mutually exclusive with `sqlite`:** Static hosts cannot overwrite a hosted `.html` file via Self-Save; combine with `d1` (`--with https d1` or `--with https protect d1`) for hosted persistence.
+
+### Cloudflare D1 Adapter (`HtmlXL.d1`)
+
+Available with `--with d1` (or `--with https d1`, `--with https protect d1`). Connects the browser to a **user-owned Cloudflare Worker** backed by D1 without ever sending raw SQL or embedding Cloudflare API tokens:
+
+```js
+// Configure runtime auth (never embed API tokens in htmlxl.config.js)
+HtmlXL.d1.configure({
+	getToken: () => sessionStorage.getItem('session_token') || '',
+});
+
+// Invoke named Worker RPC actions (spaces, semicolons, and raw SQL keywords are rejected)
+const { rows } = await HtmlXL.d1.invoke('notes.list', { limit: 20 }, { idempotent: true });
+
+// Atomic Worker batch (mapped to env.DB.batch(...) on your Worker)
+await HtmlXL.d1.batch([
+	{ action: 'notes.upsert', payload: { id: 'n-1', title: 'Hello' } },
+	{ action: 'audit.log', payload: { action: 'upsert', id: 'n-1' } },
+]);
+
+HtmlXL.d1.getStatus(); // { ready, endpoint, auth, timeoutMs, hasCustomTransport, lastError }
+```
+
+- **Network & Secret Guards:** Requires `network.enabled: true` and `d1.endpoint` origin allowlisted in `network.allowedOrigins`. Rejects `api.cloudflare.com/client/v4/accounts/...` URLs and secret-like config keys at build/validate time.
+- **Honest Write Timeouts:** Idempotent timeouts throw `D1_TIMEOUT`; mutating write / `batch()` timeouts throw **`D1_UNCERTAIN_WRITE`** (zero silent auto-retry) because the Worker may have already committed to D1.
+- **Client-only scaffold:** Worker server code is optional and lives outside `src/` (e.g. `worker/index.js`) so Vite never bundles server code into `dist/index.html`. See [`docs/api/d1.md`](docs/api/d1.md) and [`docs/recipes/static-https-d1-worker.md`](docs/recipes/static-https-d1-worker.md).
+
+### Client-Side Encryption (`HtmlXL.protect`)
+
+Available with `--with sqlite protect` or `--with https protect d1`. Built strictly on browser **Web Crypto (`crypto.subtle`)** with zero third-party crypto dependencies:
+
+- **Cryptography:** `PBKDF2-SHA-256` (`600,000` iterations, 16-byte salt) derives a 256-bit KEK that wraps a random 256-bit DEK; payloads are encrypted with `AES-256-GCM` (fresh 12-byte IV + AAD binding `{ appId, scopeId, purpose, keyEpoch }`) in the `HXLENC\x01` binary envelope. Fails closed (`PROTECT_CRYPTO_UNAVAILABLE`) if Web Crypto is unavailable.
+- **Local `sqlite + protect` (3-layer zero plaintext):** Encrypts the embedded `#htmlxl-database` block (`data-encrypted="true"`), `IndexedDB` checkpoint snapshots (`HXLENC-SNAP-1`), and browser Drafts (`HXLENC-DRAFT-1`). Defers `HtmlXL.start({ mount })` until unlocked, supports idle auto-lock (default `autoLockMinutes: 0`), rotates to a brand-new DEK + `keyEpoch` on `changePassphrase()`, detects `keyEpoch` crash conflicts, supports encrypted `HtmlXL.storage.import(file, { passphrase })`, and warns honestly about pre-existing plaintext disk files when enabling in `mode: 'optional'`.
+- **Build-Time Encrypted Seed (`database.seed`):** Configure `database.seed: './src/database/seed.sql'` and pass the initial passphrase via environment variable so `seed.sql` is executed and encrypted at build time with zero plaintext or passphrase leakage in `dist/<App>.html`:
+  ```bash
+  # PowerShell: $env:HTMLXL_PROTECT_PASSPHRASE="initial-buyer-passphrase"; npm run build
+  HTMLXL_PROTECT_PASSPHRASE="initial-buyer-passphrase" npm run build
+  ```
+- **Hosted `d1 + protect` (Zero-Knowledge E2EE):** Blocks D1 calls with `PROTECT_LOCKED` until unlocked (except `{ protected: false }` for public wrapped key-bundle bootstrap):
+  ```js
+  // Fetch public wrapped keyBundle while locked, then unlock client-side
+  const { keyBundle } = await HtmlXL.d1.invoke('vault.getKeyBundle', {}, { idempotent: true, protected: false });
+  await HtmlXL.protect.unlockWithKeyBundle(keyBundle, userPassphrase);
+
+  // Encrypt before sending to D1; decrypt only inside the browser
+  const ciphertext = await HtmlXL.protect.encryptData({ title: 'Private' }, { scopeId: 'notes' });
+  await HtmlXL.d1.invoke('notes.upsert', { id: 'n-1', ciphertext });
+  const plain = await HtmlXL.protect.decryptData(ciphertext, { scopeId: 'notes' });
+
+  // Rotate passphrase & DEK, or lock immediately (wipes keys & terminates SQLite Worker)
+  await HtmlXL.protect.changePassphrase(oldPass, newPass);
+  await HtmlXL.protect.lock();
+  ```
+
+See [`docs/api/protect.md`](docs/api/protect.md) and [`docs/recipes/protected-vault.md`](docs/recipes/protected-vault.md).
 
 ---
 
@@ -316,6 +416,9 @@ await HtmlXL.start({
 ```
 
 - All components return `{ element, update(), dispose() }` (mounting twice on the same host without `dispose()` throws).
+- **`mountProtectGate(root, { getKeyBundle?, onUnlock?, onSetup?, messages? })`** handles locked / `needs-setup` states before `HtmlXL.start()` (enforcing 8+ character passphrases, confirmation match, mandatory irreversible-loss checkbox, and immediate password input clearing).
+- **`mountProtectSettings(root, { messages? })`** provides Lock Now, Enable/Disable (in `optional` mode), Change Passphrase (DEK rotation), and Auto-Lock timeout controls.
+- **`mountSystemError(root, { messages? })`** listens to `app:error`, `storage:error`, and `d1:error`, redacting raw SQL from error summaries.
 - Localize labels cleanly via `options.messages` dictionary overrides (see `DEFAULT_MESSAGES`) without external i18n dependencies.
 - Customize styling directly against `data-hxl-component`, `data-hxl-part`, and `data-hxl-state` attributes, or override `basic.css` CSS variables (`--hxl-ui-bg`, `--hxl-ui-text`, `--hxl-ui-border`, `--hxl-ui-accent`, `--hxl-ui-danger`, `--hxl-ui-radius`, `--hxl-ui-gap`).
 

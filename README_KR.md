@@ -5,7 +5,7 @@
 > **Build software. Ship one HTML.**
 > **Your software. Your data. One file.**
 
-**1004XL**에서 만든, 선택적 포터블 SQLite 영속성을 갖춘 **단일 독립 실행 HTML 애플리케이션(Self-Contained HTML App)** 구축용 모듈형 · AI-Agent-First 프레임워크입니다.
+**1004XL**에서 만든, 선택적 포터블 SQLite 영속성 · 정적 HTTPS 호스팅 · Cloudflare D1 원격 저장 · 무의존 Web Crypto 클라이언트 암호화를 지원하는 **단일 독립 실행 HTML 애플리케이션(Self-Contained HTML App)** 구축용 모듈형 · AI-Agent-First 프레임워크입니다.
 
 > **릴리스 안내 (`v0.2.0`):** 정적 호스팅(`https`), Cloudflare D1 어댑터(`d1`), 클라이언트 Web Crypto 암호화(`protect`) 모듈(`--with sqlite protect`, `--with https`, `--with https d1`, `--with https protect d1`)과 `mountProtectGate` · `mountProtectSettings` Headless System UI가 추가되었습니다. Primary 검증 환경은 Windows 데스크톱 Chrome 및 Edge (`file://` 오프라인 + 로컬 HTTP)이며, 현재 플랫폼 지원 등급과 보안 경계는 [지원 플랫폼 및 제한사항](docs/LIMITATIONS.md)을 참고하세요.
 
@@ -24,7 +24,9 @@
   - [SQLite 데이터베이스 (`HtmlXL.db`)](#sqlite-데이터베이스-htmlxldb)
   - [영속성 · Self-Save · 백업 · 복구 (`HtmlXL.storage`)](#영속성--self-save--백업--복구-htmlxlstorage)
   - [스키마 마이그레이션 (`src/database/migrations/`)](#스키마-마이그레이션-srcdatabasemigrations)
-  - [선택 모듈: `https` · `d1` · `protect`](#선택-모듈-https--d1--protect)
+  - [정적 HTTPS 호스팅 (`HtmlXL.https`)](#정적-https-호스팅-htmlxlhttps)
+  - [Cloudflare D1 어댑터 (`HtmlXL.d1`)](#cloudflare-d1-어댑터-htmlxld1)
+  - [클라이언트 암호화 (`HtmlXL.protect`)](#클라이언트-암호화-htmlxlprotect)
 - [Headless System UI (`htmlxl/system-ui`)](#headless-system-ui-htmlxlsystem-ui)
 - [저장 상태의 정확한 구분 (Save Status Honesty)](#저장-상태의-정확한-구분-save-status-honesty)
 - [오프라인 `file://` 실행 검증](#오프라인-file-실행-검증)
@@ -38,10 +40,10 @@
 
 ## 핵심 원칙
 
-- **단일 HTML 산출물:** Vite가 ESM JavaScript, CSS, 이미지/SVG, 그리고 선택적 SQLite Dedicated Worker + 인라인 WASM까지 모두 하나의 `.html` 파일(`dist/<App>.html`)로 조립합니다. 외부 JS 청크나 CDN 요청이 전혀 남지 않습니다.
-- **명시적 프로파일 및 모듈 선택:** `stateless` 빌드는 Core만 포함하며 SQLite, Worker, WASM, 영속성 코드가 0바이트입니다. `stateful` 앱은 `--with sqlite`를 명시적으로 선택했을 때만 `sql.js` (`3.54.1`)를 Dedicated Web Worker 내부에서 실행합니다(Main Thread SQLite 폴백 금지).
+- **단일 HTML 산출물:** Vite가 ESM JavaScript, CSS, 이미지/SVG, 그리고 선택적 SQLite Dedicated Worker + 인라인 WASM까지 모두 하나의 `.html` 파일(`dist/<App>.html`, `--with https` 시 `dist/index.html`)로 조립합니다. 외부 JS 청크나 CDN 요청이 전혀 남지 않습니다.
+- **명시적 프로파일 및 모듈 조합 검증:** `stateless` 빌드는 Core만 포함하며 미선택 모듈 코드는 0바이트입니다. `--with sqlite`, `--with https`, `--with d1`, `--with protect`를 명시적으로 선택할 수 있으며 `https` ↔ `sqlite` 상호 배제와 `protect` 저장소 백엔드(`sqlite` 또는 `d1`) 의존성을 프레임워크 차원에서 강제합니다.
 - **기본 오프라인(Offline-by-default):** 기본값 `network.enabled: false`가 적용되며, 모든 인라인 실행 스크립트와 스타일에 SHA-256 CSP 해시를 자동 계산해 엄격히 제한합니다.
-- **사용자 소유 포터블 데이터:** Stateful 앱은 실행 중 변경된 live DOM을 직렬화하지 않고, 앱 실행 직전 캡처된 **불변 초기 HTML 원본**에 SQLite 바이너리만 합성해 다시 파일로 저장(**Self-Save**)합니다.
+- **사용자 소유 포터블 · 선택적 암호화 데이터:** Stateful 앱은 불변 초기 HTML 원본에 SQLite 바이너리만 합성해 저장(**Self-Save**)합니다. `--with protect`를 추가하면 외부 라이브러리 없는 Web Crypto(`PBKDF2-SHA-256` 600,000회 + `AES-256-GCM`)로 로컬 SQLite 3계층 암호화 또는 Cloudflare D1 Zero-Knowledge E2EE를 적용할 수 있습니다.
 - **순수 웹 표준 & AI-Agent-First:** ESM JavaScript, HTML5, 네이티브 DOM, Pure CSS, Vite, ESLint만 사용합니다(프론트엔드/CSS 프레임워크, ORM, 필수 백엔드 없음). 생성 앱의 `AGENTS.md`, 패키지 내 `docs/AGENTS.md`, `llms.txt` 계약을 기본 제공합니다.
 
 ---
@@ -66,7 +68,11 @@ npx htmlxl create my-notes --with sqlite
 # 1c. 클라이언트 암호화가 적용된 오프라인 SQLite 앱 생성 (PBKDF2 + AES-256-GCM)
 npx htmlxl create my-vault --with sqlite protect
 
-# 1d. 정적 HTTPS + Cloudflare D1 + Zero-Knowledge E2EE 앱 생성
+# 1d. 정적 HTTPS 호스팅용 단일 파일 웹 앱 생성 (dist/index.html 출력)
+npx htmlxl create my-site --with https
+
+# 1e. 정적 HTTPS + Cloudflare D1 (선택적 Zero-Knowledge E2EE) 앱 생성
+npx htmlxl create my-cloud-app --with https d1
 npx htmlxl create my-cloud-vault --with https protect d1
 
 cd my-notes
@@ -99,7 +105,20 @@ npx htmlxl --version
     - `protect`: 무의존 Web Crypto 암호화(`HtmlXL.protect`, `PBKDF2-SHA-256` 60만 회 + KEK/DEK + `AES-256-GCM`). **`sqlite` 또는 `d1` 중 하나 이상 필수**(`MODULE_DEPENDENCY_MISSING`).
   - 후속 예정 모듈(`document`, `router`)은 미포함이며, 요청 시 가짜 성공 없이 명시적 오류로 중단됩니다(`sqlite` 없이 `document`만 지정 시 R04 안내 문구 출력).
 - `--template <name>`: 시작 보일러플레이트 선택(기본값: `base`).
-- `validate [target]`: `dist` 디렉터리(기본값 `dist`) 또는 지정한 `.html` 파일을 검사하여 단일 HTML 여부, `#htmlxl-manifest`, `#htmlxl-database`, `#htmlxl-licenses`, CSP 스크립트/스타일 해시, 금지된 외부 리소스를 검증합니다.
+- `validate [target]`: `dist` 디렉터리(기본값 `dist`) 또는 지정한 `.html` 파일을 검사하여 단일 HTML 여부, `#htmlxl-manifest`, `#htmlxl-database`, `#htmlxl-licenses`, CSP 스크립트/스타일 해시, Mixed Content(`https`), 암호화 봉투 무결성(`protect`), 금지된 외부 리소스를 검증합니다.
+
+### 모듈 조합 호환표
+
+| CLI 명령 | 프로파일 | 허용 여부 | 설명 |
+|---|---|---|---|
+| `npx htmlxl create app` | `stateless` | 가능 | Core 전용 (SQLite / Worker / WASM / protect / d1 0바이트) |
+| `npx htmlxl create app --with sqlite` | `stateful` | 가능 | 로컬 오프라인 SQLite Worker + Self-Save (`dist/<App>.html`) |
+| `npx htmlxl create app --with sqlite protect` | `stateful` | 가능 | 로컬 SQLite 3계층 암호화 + 선택적 빌드 시 `seed.sql` 암호화 |
+| `npx htmlxl create app --with https` | `stateless` | 가능 | 정적 호스팅(`dist/index.html`), referrer/SEO 메타, Mixed Content 차단 |
+| `npx htmlxl create app --with https d1` | `stateless` | 가능 | 정적 호스팅 + Cloudflare Worker D1 RPC 어댑터 |
+| `npx htmlxl create app --with https protect d1` | `stateless` | 가능 | 정적 호스팅 + Cloudflare D1 + Zero-Knowledge E2EE |
+| `npx htmlxl create app --with https sqlite` | — | **차단** | `MODULE_CONFLICT`: 정적 서버는 호스팅된 HTML을 Self-Save로 덮어쓸 수 없음 |
+| `npx htmlxl create app --with protect` | — | **차단** | `MODULE_DEPENDENCY_MISSING`: `protect`는 `sqlite` 또는 `d1` 필수 |
 
 ---
 
@@ -119,10 +138,13 @@ my-app/
 ├── src/
 │   ├── main.js                 # 'virtual:htmlxl/app' import 및 await HtmlXL.start() 호출
 │   ├── styles/main.css         # 앱 CSS (빌드 시 인라인 내장)
-│   └── database/               # --with sqlite 사용 시에만 생성
-│       ├── schema.sql          # 신규 HTML 문서 생성용 최신 SQLite 스키마
+│   ├── d1/                     # --with d1 사용 시 생성
+│   │   └── transport.js        # Worker RPC 전송 헬퍼 스캐폴드
+│   └── database/               # --with sqlite 사용 시 생성 (--with d1은 참고용 schema.sql 생성)
+│       ├── schema.sql          # 최신 SQLite / D1 스키마
+│       ├── seed.sql            # 선택: 초기 시드 SQL (--with sqlite protect 시 빌드에서 실행·암호화)
 │       └── migrations/         # 순차 SQL 마이그레이션 파일 (예: 0001-to-0002.sql)
-└── dist/                       # npm run build 후 단 하나의 <App>.html 산출물 위치
+└── dist/                       # npm run build 후 단 하나의 <App>.html (--with https 시 index.html)
 ```
 
 기본 제공 스크립트:
@@ -144,30 +166,45 @@ export default {
 		version: '0.1.0', // 생략 시 package.json version 사용
 	},
 	profile: 'stateful', // 필수: 'stateless' | 'stateful'
-	modules: ['sqlite'], // stateful에서 ['sqlite'] 허용, stateless에서는 금지
+	modules: ['sqlite', 'protect'], // 공식 모듈: 'sqlite' | 'https' | 'd1' | 'protect'
 	output: {
-		filename: 'MyNotes.html', // dist/에 생성될 안전한 .html 파일명
+		filename: 'MyNotes.html', // dist/ 출력 파일명 ('https' 포함 시 기본값 'index.html')
 	},
 	database: {
-		// stateful 전용 (stateless에서 설정 시 오류)
+		// stateful('sqlite') 전용 (stateless에서 설정 시 오류)
 		schema: './src/database/schema.sql',
 		migrations: './src/database/migrations',
+		// seed: './src/database/seed.sql', // 선택: 'protect' 활성 시 빌드에서 실행 후 암호화 내장
 		// schemaVersion: 1, // 생략 시 migrations 최고 toVersion 또는 1 자동 추론
 	},
 	persistence: {
-		// stateful 전용 (stateless에서 설정 시 오류)
+		// stateful('sqlite') 전용 (stateless에서 설정 시 오류)
 		autosave: true, // 주기적 IndexedDB 체크포인트 스냅샷 활성화
 		checkpointIntervalMs: 60000, // 자동 체크포인트 주기(ms, 기본 60초)
 		autoSaveFile: false, // 선택: 체크포인트 시 활성 파일 핸들 자동 쓰기 (기본값 OFF)
 	},
+	// https: { // 'https' 모듈 선택 시 ('sqlite'와 동시 사용 금지)
+	// 	referrer: 'no-referrer',
+	// 	meta: { description: '단일 파일 HTTPS 웹 앱', canonical: 'https://example.com/' },
+	// },
+	// d1: { // 'd1' 모듈 선택 시 (network.enabled: true 및 allowedOrigins 필수)
+	// 	endpoint: 'https://api.example.workers.dev/d1',
+	// 	timeoutMs: 15000,
+	// 	auth: 'bearer', // 'none' | 'cookie' | 'bearer' | 'custom'
+	// },
+	// protect: { // 'protect' 모듈 선택 시 ('sqlite' 또는 'd1' 필수)
+	// 	mode: 'optional', // 'optional' (기본값) | 'required'
+	// 	autoLockMinutes: 0, // 기본값 0(꺼짐); 양수 지정 시 유휴 자동 잠금 활성
+	// 	kdf: 'pbkdf2', // PBKDF2-SHA-256 (600,000회)
+	// },
 	network: {
 		enabled: false, // 기본 오프라인: CSP connect-src 'none' 강제
-		// allowedOrigins: ['https://api.example.com'], // enabled: true일 때만 와일드카드 없는 순수 HTTPS origin 허용
+		// allowedOrigins: ['https://api.example.workers.dev'], // enabled: true일 때만 와일드카드 없는 순수 HTTPS origin 허용
 	},
 };
 ```
 
-> 알 수 없는 설정 키가 있거나 `stateless` 프로파일에 `database`·`persistence`를 지정하면 `CONFIG_INVALID` 오류로 즉시 중단됩니다.
+> 알 수 없는 설정 키, 충돌 모듈 조합(`https` + `sqlite`), 저장소 백엔드 누락(`sqlite`/`d1` 없는 `protect`), 비밀값 성격의 키(`passphrase`, `apiToken`, `secret`, `accountId` 등)는 빌드·시작 검증에서 `CONFIG_INVALID` / `MODULE_CONFLICT` / `MODULE_DEPENDENCY_MISSING` 오류로 즉시 차단됩니다. 빌드 시드 암호는 반드시 `HTMLXL_PROTECT_PASSPHRASE` 환경 변수로 전달하세요.
 
 ---
 
@@ -273,11 +310,75 @@ HtmlXL.storage.configure({ autosave: true, checkpointIntervalMs: 300000, autoSav
 - 구버전 임베디드 HTML(`PRAGMA user_version < schemaVersion`)을 열면 마이그레이션 직전 바이너리 스냅샷을 IndexedDB에 백업한 뒤, 각 단계를 트랜잭션(`BEGIN IMMEDIATE ... COMMIT`)과 무결성/외래 키 검사로 안전하게 적용합니다.
 - 더 미래 버전의 스키마(`user_version > schemaVersion`)이거나 중간 단계 파일이 누락된 경우 자동 다운그레이드하지 않고 쓰기를 중단(`schema-migration-blocked`)합니다.
 
-### 선택 모듈: `https` · `d1` · `protect`
+### 정적 HTTPS 호스팅 (`HtmlXL.https`)
 
-- **정적 HTTPS 호스팅 (`--with https`):** 기본 산출물을 `dist/index.html`로 생성하고 `<meta name="referrer">` 및 이스케이프된 SEO/OG 태그, `HtmlXL.https.getInfo()`, Mixed Content(`http://`) 빌드/검증 차단을 제공합니다(`sqlite`와 동시 사용 금지). 자세한 내용: [`docs/api/https.md`](docs/api/https.md).
-- **Cloudflare D1 어댑터 (`--with https d1` 또는 `--with d1`):** 브라우저에서 원시 SQL이나 Cloudflare REST API 토큰을 보내지 않고, 사용자 소유 Cloudflare Worker와 액션 기반 RPC(`HtmlXL.d1.invoke()`, `batch()`)로 통신합니다(`network.allowedOrigins` 강제, 쓰기 타임아웃 시 `D1_UNCERTAIN_WRITE` 구분). 자세한 내용: [`docs/api/d1.md`](docs/api/d1.md).
-- **클라이언트 암호화 (`--with sqlite protect` 또는 `--with https protect d1`):** 외부 라이브러리 없이 Web Crypto(`PBKDF2-SHA-256` 600,000회 + KEK/DEK + `AES-256-GCM`, `HXLENC\x01`)로 동작합니다. `sqlite` 조합에서는 HTML 내장 DB · IndexedDB 스냅샷 · 브라우저 Draft 3계층을 모두 암호화하고 빌드 시 `database.seed` (`seed.sql` + `HTMLXL_PROTECT_PASSPHRASE`) 암호화 및 암호 변경 시 DEK 회전을 지원합니다. `d1` 조합에서는 잠금 시 요청 차단과 `encryptData()` / `decryptData()` 기반 Zero-Knowledge E2EE를 제공합니다. 자세한 내용: [`docs/api/protect.md`](docs/api/protect.md).
+`--with https` 선택 시 활성화됩니다. 엄격한 CSP와 기본 오프라인 정책을 유지하면서 정적 HTTPS 호스트(Cloudflare Pages, Netlify, Vercel, GitHub Pages)에 단일 파일로 배포할 수 있게 구성합니다:
+
+```js
+const env = HtmlXL.https.getInfo();
+// { protocol: 'https:', origin: 'https://...', isHttps: true, isLocalhost: false, isFile: false, isSecureContext: true, referrer: 'no-referrer' }
+```
+
+- **기본 출력 `dist/index.html`:** `<meta name="referrer">`와 HTML 이스케이프된 SEO / Open Graph `<meta>` 태그를 단일 `dist/index.html`에 포함합니다.
+- **Mixed Content 및 외부 manifest 차단:** 빌드 및 `htmlxl validate` 시 비보안 `http://` URL과 외부 `<link rel="manifest">` 참조를 차단합니다.
+- **호스트 보안 헤더 강제 없음:** HSTS, `X-Content-Type-Options`, `frame-ancestors`용 `_headers` / `vercel.json` 파일 생성 여부는 사용자가 자유롭게 선택합니다(예시: [`docs/api/https.md`](docs/api/https.md)).
+- **`sqlite`와 상호 배제:** 정적 호스트에서는 호스팅된 HTML을 Self-Save로 덮어쓸 수 없으므로 원격 영속성이 필요할 때는 `--with https d1` 또는 `--with https protect d1`을 사용합니다.
+
+### Cloudflare D1 어댑터 (`HtmlXL.d1`)
+
+`--with d1` (`--with https d1`, `--with https protect d1`) 선택 시 활성화됩니다. 브라우저에서 원시 SQL이나 Cloudflare API 토큰을 직접 다루지 않고, **사용자 소유 Cloudflare Worker**와 액션 기반 RPC로 통신합니다:
+
+```js
+// 런타임 인증 토큰 주입 (htmlxl.config.js에 API 토큰 하드코딩 금지)
+HtmlXL.d1.configure({
+	getToken: () => sessionStorage.getItem('session_token') || '',
+});
+
+// 이름 기반 도메인 액션 호출 (공백·세미콜론·원시 SQL 키워드 차단)
+const { rows } = await HtmlXL.d1.invoke('notes.list', { limit: 20 }, { idempotent: true });
+
+// 원자적 배치 호출 (Worker 내부에서 env.DB.batch(...)로 처리)
+await HtmlXL.d1.batch([
+	{ action: 'notes.upsert', payload: { id: 'n-1', title: '안녕하세요' } },
+	{ action: 'audit.log', payload: { action: 'upsert', id: 'n-1' } },
+]);
+
+HtmlXL.d1.getStatus(); // { ready, endpoint, auth, timeoutMs, hasCustomTransport, lastError }
+```
+
+- **네트워크 및 토큰 유출 차단:** `network.enabled: true` 및 `network.allowedOrigins`에 `d1.endpoint` origin 등록이 필수입니다. `api.cloudflare.com/client/v4/accounts/...` URL 및 비밀값 설정 키는 빌드·검증 시 차단됩니다.
+- **쓰기 타임아웃 정직성:** 멱등(`idempotent: true`) 요청 타임아웃은 `D1_TIMEOUT`, 변경 쓰기/`batch()` 타임아웃은 원격 커밋 여부를 알 수 없으므로 자동 재시도하지 않고 **`D1_UNCERTAIN_WRITE`** 를 발생시킵니다.
+- **클라이언트만 기본 스캐폴딩:** 참고용 Worker 파일은 사용자가 원할 때 `src/` 바깥(예: `worker/index.js`)에 두어 `dist/index.html` 번들에 포함되지 않도록 유지합니다. 자세한 내용: [`docs/api/d1.md`](docs/api/d1.md), [`docs/recipes/static-https-d1-worker.md`](docs/recipes/static-https-d1-worker.md).
+
+### 클라이언트 암호화 (`HtmlXL.protect`)
+
+`--with sqlite protect` 또는 `--with https protect d1` 선택 시 활성화됩니다. 외부 암호화 라이브러리 없이 표준 브라우저 **Web Crypto (`crypto.subtle`)** 만 사용합니다:
+
+- **암호화 설계:** `PBKDF2-SHA-256` (`600,000`회, 16B salt)로 256-bit KEK를 유도해 무작위 256-bit DEK를 감싸고, 데이터는 `AES-256-GCM`(매 암호화마다 새 12B IV + `{ appId, scopeId, purpose, keyEpoch }` AAD 바인딩)으로 `HXLENC\x01` 포맷에 저장합니다. Web Crypto 미지원 환경에서는 평문 폴백 없이 즉시 실패(`PROTECT_CRYPTO_UNAVAILABLE`)합니다.
+- **로컬 `sqlite + protect` (3계층 무평문):** HTML 내장 `#htmlxl-database`(`data-encrypted="true"`), `IndexedDB` 체크포인트 스냅샷(`HXLENC-SNAP-1`), 브라우저 Draft(`HXLENC-DRAFT-1`) 3계층을 모두 암호화합니다. 잠금 상태에서는 잠금 해제 전까지 `HtmlXL.start({ mount })` 실행을 지연하며, 유휴 자동 잠금(기본 `autoLockMinutes: 0`), `changePassphrase()` 시 새 DEK + `keyEpoch` 회전, `keyEpoch` 충돌 복구, 암호화 백업 `HtmlXL.storage.import(file, { passphrase })`, `mode: 'optional'` 활성화 시 기존 평문 디스크 파일 경고를 제공합니다.
+- **빌드 시 초기 데이터 암호화 (`database.seed`):** `database.seed: './src/database/seed.sql'`을 지정하고 초기 암호를 환경 변수로 전달하면 빌드 시점에 `seed.sql`을 실행·암호화해 내장하며, `dist/<App>.html`에 평문 시드나 암호가 남지 않는지 자동 검증합니다:
+  ```powershell
+  $env:HTMLXL_PROTECT_PASSPHRASE="initial-buyer-passphrase"
+  npm run build
+  Remove-Item Env:HTMLXL_PROTECT_PASSPHRASE
+  ```
+- **원격 `d1 + protect` (Zero-Knowledge E2EE):** 잠금 해제 전까지 D1 호출을 `PROTECT_LOCKED`로 차단하며(`{ protected: false }`로 공개 키 번들 조회만 예외 허용), 브라우저 안에서만 암호화·복호화합니다:
+  ```js
+  // 잠금 상태에서 공개 wrapped keyBundle만 조회 후 브라우저에서 잠금 해제
+  const { keyBundle } = await HtmlXL.d1.invoke('vault.getKeyBundle', {}, { idempotent: true, protected: false });
+  await HtmlXL.protect.unlockWithKeyBundle(keyBundle, userPassphrase);
+
+  // D1 전송 전 암호화 / 조회 후 브라우저 복호화
+  const ciphertext = await HtmlXL.protect.encryptData({ title: '비밀 메모' }, { scopeId: 'notes' });
+  await HtmlXL.d1.invoke('notes.upsert', { id: 'n-1', ciphertext });
+  const plain = await HtmlXL.protect.decryptData(ciphertext, { scopeId: 'notes' });
+
+  // 암호 변경(DEK 회전) 또는 즉시 잠금(메모리 키 소거 및 SQLite Worker 종료)
+  await HtmlXL.protect.changePassphrase(oldPass, newPass);
+  await HtmlXL.protect.lock();
+  ```
+
+자세한 내용: [`docs/api/protect.md`](docs/api/protect.md), [`docs/recipes/protected-vault.md`](docs/recipes/protected-vault.md).
 
 ---
 
@@ -316,6 +417,9 @@ await HtmlXL.start({
 ```
 
 - 모든 마운트 함수는 `{ element, update(), dispose() }` 핸들을 반환합니다(동일 호스트에 `dispose()` 없이 중복 마운트하면 오류 발생).
+- **`mountProtectGate(root, { getKeyBundle?, onUnlock?, onSetup?, messages? })`** 는 `HtmlXL.start()` 이전에 마운트해 잠금 해제 및 초기 암호 설정(`needs-setup`)을 처리합니다(최소 8자, 암호 확인 일치, 복구 불가 동의 체크 필수, 입력값 즉시 초기화).
+- **`mountProtectSettings(root, { messages? })`** 는 지금 잠금, 암호화 켜기/끄기(`optional` 모드), 암호 변경(DEK 회전), 유휴 자동 잠금 시간 설정을 제공합니다.
+- **`mountSystemError(root, { messages? })`** 는 `app:error`, `storage:error`, `d1:error`를 수신하며 원시 SQL 문구를 자동 마스킹합니다.
 - `options.messages` 사전을 전달해 한글 등 원하는 문구로 손쉽게 교체할 수 있습니다(`DEFAULT_MESSAGES` 참고).
 - `data-hxl-component`, `data-hxl-part`, `data-hxl-state` 공개 CSS 계약과 `--hxl-ui-bg`, `--hxl-ui-text`, `--hxl-ui-border`, `--hxl-ui-accent`, `--hxl-ui-danger`, `--hxl-ui-radius`, `--hxl-ui-gap` 변수를 지원합니다.
 
