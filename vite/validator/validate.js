@@ -1,5 +1,10 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { validateModuleSelection } from '../../runtime/core/index.js';
+import {
+	base64ToBytes,
+	isHxlEncBytes,
+} from '../../runtime/protect/crypto.js';
 import { sha256Csp } from '../composer/compose.js';
 
 const STATELESS_FORBIDDEN_PATTERNS = [
@@ -40,6 +45,7 @@ function scanTopLevelScripts(html) {
 			format: getAttr('data-format'),
 			encoding: getAttr('data-encoding'),
 			state: getAttr('data-state'),
+			encrypted: getAttr('data-encrypted') === 'true',
 			body,
 		});
 		pos = closeIndex + '</script>'.length;
@@ -118,12 +124,40 @@ export function validateArtifactHtml(html, expected = {}) {
 					`Manifest appId "${parsedManifest.appId}" does not match expected "${expected.appId}".`,
 				);
 			}
+			if (
+				parsedManifest.modules !== undefined &&
+				!Array.isArray(parsedManifest.modules)
+			) {
+				errors.push('Manifest "modules" field must be an array.');
+			} else if (Array.isArray(parsedManifest.modules)) {
+				try {
+					validateModuleSelection(parsedManifest.modules, {
+						profile: parsedManifest.profile,
+					});
+				} catch (modErr) {
+					errors.push(
+						`Manifest module policy violation (${modErr.code ?? 'INVALID'}): ${modErr.message}`,
+					);
+				}
+			}
 		} catch (err) {
 			errors.push(`Invalid #htmlxl-manifest JSON: ${err.message}`);
 		}
 	}
 
 	const profile = expected.profile ?? parsedManifest?.profile;
+	const hasHttps =
+		expected.hasHttps ??
+		(Array.isArray(parsedManifest?.modules) &&
+			parsedManifest.modules.includes('https'));
+	const hasD1 =
+		expected.hasD1 ??
+		(Array.isArray(parsedManifest?.modules) &&
+			parsedManifest.modules.includes('d1'));
+	const hasProtect =
+		expected.hasProtect ??
+		(Array.isArray(parsedManifest?.modules) &&
+			parsedManifest.modules.includes('protect'));
 
 	const cspTagRegex =
 		/<meta\b[^>]*\bhttp-equiv=["']Content-Security-Policy["'][^>]*\bcontent="([^"]+)"[^>]*>/i;
@@ -154,6 +188,11 @@ export function validateArtifactHtml(html, expected = {}) {
 		}
 		if (/(^|[\s;])'unsafe-eval'/.test(cspPolicy)) {
 			errors.push("CSP must not use 'unsafe-eval'.");
+		}
+		if (hasHttps && /\bhttp:\/\//i.test(cspPolicy)) {
+			errors.push(
+				'HTTPS artifact CSP must not allow insecure http:// origins (HT03).',
+			);
 		}
 		if (profile === 'stateful' || profile === 'document') {
 			if (!cspPolicy.includes('worker-src blob:')) {
@@ -208,6 +247,48 @@ export function validateArtifactHtml(html, expected = {}) {
 					`Inline style #${styleIndex} hash ${expectedStyleHash} is missing from CSP.`,
 				);
 			}
+			if (hasHttps && /url\(\s*["']?http:\/\//i.test(styleMatch[1])) {
+				errors.push(
+					'HTTPS artifact inline CSS contains forbidden insecure http:// url() reference (Mixed Content).',
+				);
+			}
+		}
+	}
+
+	if (hasHttps) {
+		const referrerMatch =
+			/<meta\b[^>]*\bname=["']referrer["'][^>]*\bcontent=["']([^"']+)["'][^>]*>/i.exec(
+				htmlWithoutScriptBodies,
+			);
+		if (!referrerMatch) {
+			errors.push(
+				'HTTPS artifact must include a <meta name="referrer" content="..."> tag (HT03).',
+			);
+		} else if (
+			parsedManifest?.https?.referrer &&
+			referrerMatch[1].trim() !== parsedManifest.https.referrer
+		) {
+			errors.push(
+				`HTTPS artifact referrer "${referrerMatch[1].trim()}" does not match manifest "${parsedManifest.https.referrer}".`,
+			);
+		}
+		if (
+			/<link\b[^>]*\brel\s*=\s*["']?manifest/i.test(
+				htmlWithoutScriptBodies,
+			)
+		) {
+			errors.push(
+				'HTTPS single-file artifact must not reference an external <link rel="manifest"> (HT01).',
+			);
+		}
+		if (
+			/<(?:script|link|img|audio|video|source|iframe|embed|object|form|meta)\b[^>]*\b(?:src|href|data|action|content)\s*=\s*["']http:\/\//i.test(
+				htmlWithoutScriptBodies,
+			)
+		) {
+			errors.push(
+				'HTTPS artifact contains forbidden insecure http:// Mixed Content reference (HT03).',
+			);
 		}
 	}
 
@@ -230,6 +311,37 @@ export function validateArtifactHtml(html, expected = {}) {
 			errors.push(
 				`Stateful artifact must contain exactly 1 #htmlxl-database block, found ${dbScripts.length}.`,
 			);
+		} else if (dbScripts[0].encrypted) {
+			const b64 = dbScripts[0].body.trim();
+			if (!b64) {
+				errors.push(
+					'Encrypted #htmlxl-database block is empty (PR05).',
+				);
+			} else {
+				try {
+					const decoded = base64ToBytes(b64);
+					const headerStr = Buffer.from(
+						decoded.subarray(0, 16),
+					).toString('utf8');
+					if (headerStr.startsWith('SQLite format 3')) {
+						errors.push(
+							'Encrypted #htmlxl-database block contains plaintext SQLite header instead of HXLENC envelope (PR05).',
+						);
+					} else if (!isHxlEncBytes(decoded)) {
+						errors.push(
+							'Encrypted #htmlxl-database block does not start with a valid HXLENC v1 header (PR05).',
+						);
+					}
+				} catch (decErr) {
+					errors.push(
+						`Encrypted #htmlxl-database Base64 decode failed: ${decErr.message}`,
+					);
+				}
+			}
+		} else if (hasProtect && parsedManifest?.protect?.seeded) {
+			errors.push(
+				'Seeded protect artifact must mark #htmlxl-database with data-encrypted="true" (PR05).',
+			);
 		}
 		const licenseScripts = topScripts.filter(
 			(s) => s.id === 'htmlxl-licenses' && s.type === 'text/plain',
@@ -238,6 +350,38 @@ export function validateArtifactHtml(html, expected = {}) {
 			errors.push(
 				`Stateful artifact must preserve third-party license notices in #htmlxl-licenses (found ${licenseScripts.length}).`,
 			);
+		}
+	}
+
+	if (hasD1) {
+		if (/api\.cloudflare\.com\/client\/v4\/accounts/i.test(html)) {
+			errors.push(
+				'D1 client artifact must not call Cloudflare D1 Management REST API directly; route requests through an app-owned Cloudflare Worker API (DB11/D103).',
+			);
+		}
+	}
+
+	if (
+		typeof expected.forbiddenPassphrase === 'string' &&
+		expected.forbiddenPassphrase.length >= 4 &&
+		html.includes(expected.forbiddenPassphrase)
+	) {
+		errors.push(
+			'Build artifact leaked the build-time protect passphrase in plaintext (PR05).',
+		);
+	}
+	if (typeof expected.forbiddenSeedText === 'string') {
+		const nonEmptyLines = expected.forbiddenSeedText
+			.split(/\r?\n/)
+			.map((l) => l.trim())
+			.filter((l) => l.length >= 16 && !l.startsWith('--'));
+		for (const line of nonEmptyLines) {
+			if (html.includes(line)) {
+				errors.push(
+					'Build artifact leaked plaintext seed.sql content (PR05).',
+				);
+				break;
+			}
 		}
 	}
 

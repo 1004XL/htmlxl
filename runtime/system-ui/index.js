@@ -7,4 +7,6 @@ export {
 	mountRecoveryControls,
 } from './recovery-controls.js';
 export { mountBackupControls } from './backup-controls.js';
+export { mountProtectGate } from './protect-gate.js';
+export { mountProtectSettings } from './protect-settings.js';
 export { mountSystemError } from './system-error.js';

@@ -125,6 +125,7 @@ export function composeStandaloneHtml({
 	config,
 	licenseNotice = null,
 	seedDbBase64 = '',
+	seedDbEncrypted = false,
 }) {
 	if (typeof jsCode !== 'string' || jsCode.trim().length === 0) {
 		throw new HtmlXLError(
@@ -174,12 +175,64 @@ export function composeStandaloneHtml({
 		usesDataMedia,
 	});
 
+	const hasHttps =
+		Array.isArray(config.modules) && config.modules.includes('https');
+
 	const headLines = [
 		'  <meta charset="utf-8">',
 		'  <meta name="viewport" content="width=device-width, initial-scale=1">',
 		`  <meta http-equiv="Content-Security-Policy" content="${cspPolicy}">`,
-		`  <title>${title}</title>`,
 	];
+
+	if (hasHttps) {
+		const referrer =
+			config.https?.referrer ?? 'strict-origin-when-cross-origin';
+		headLines.push(
+			`  <meta name="referrer" content="${escapeHtmlText(referrer)}">`,
+		);
+		const meta = config.https?.meta;
+		if (meta) {
+			if (meta.description) {
+				headLines.push(
+					`  <meta name="description" content="${escapeHtmlText(meta.description)}">`,
+				);
+			}
+			if (meta.robots) {
+				headLines.push(
+					`  <meta name="robots" content="${escapeHtmlText(meta.robots)}">`,
+				);
+			}
+			if (meta.themeColor) {
+				headLines.push(
+					`  <meta name="theme-color" content="${escapeHtmlText(meta.themeColor)}">`,
+				);
+			}
+			if (meta.canonical) {
+				headLines.push(
+					`  <link rel="canonical" href="${escapeHtmlText(meta.canonical)}">`,
+				);
+			}
+			if (meta.og) {
+				const ogPairs = [
+					['og:title', meta.og.title],
+					['og:description', meta.og.description],
+					['og:type', meta.og.type],
+					['og:url', meta.og.url],
+					['og:image', meta.og.image],
+					['og:site_name', meta.og.siteName],
+				];
+				for (const [prop, val] of ogPairs) {
+					if (val) {
+						headLines.push(
+							`  <meta property="${prop}" content="${escapeHtmlText(val)}">`,
+						);
+					}
+				}
+			}
+		}
+	}
+
+	headLines.push(`  <title>${title}</title>`);
 	if (safeCss) {
 		headLines.push(`  <style>${safeCss}</style>`);
 	}
@@ -193,8 +246,9 @@ export function composeStandaloneHtml({
 	);
 	if (isStateful) {
 		const dbState = seedDbBase64 ? 'embedded' : 'new';
+		const encAttr = seedDbEncrypted ? ' data-encrypted="true"' : '';
 		bodyLines.push(
-			`<script id="htmlxl-database" type="application/octet-stream" data-format="sqlite3" data-encoding="base64" data-state="${dbState}">${seedDbBase64}</script>`,
+			`<script id="htmlxl-database" type="application/octet-stream" data-format="sqlite3" data-encoding="base64" data-state="${dbState}"${encAttr}>${seedDbBase64}</script>`,
 		);
 	}
 	if (licenseNotice) {

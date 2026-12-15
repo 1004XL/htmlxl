@@ -8,13 +8,13 @@
 - **Multi-tab locking:** Exclusive write locking relies on `navigator.locks` (Web Locks API). Where unsupported or across different browsers/devices, HtmlXL cannot guarantee exclusive cross-tab locks and relies on lineage conflict detection and file fingerprint checks before overwriting.
 
 ## Security & Privacy Notes
-- **Plaintext storage in MVP:** Drafts (`localStorage`/`IndexedDB`), snapshots (`IndexedDB`), and embedded SQLite databases inside `.html` files are stored unencrypted in this MVP version (optional encryption is a post-MVP candidate). Do not store secrets or API tokens in standalone HTML files.
-- **Meta CSP scope:** `<meta http-equiv="Content-Security-Policy">` blocks inline script/style injection and unauthorized `fetch`/`XHR` origins, but is not an OS-level sandbox and cannot prevent all user-initiated top-level navigations.
+- **Plaintext vs. Encrypted (`protect`) storage:** Without `--with protect`, Drafts (`localStorage`/`IndexedDB`), snapshots (`IndexedDB`), and embedded SQLite databases inside `.html` files are stored in plaintext. Enable `--with sqlite protect` for 3-layer client-side encryption (or `--with https protect d1` for Zero-Knowledge E2EE over Cloudflare D1).
+- **Irreversible passphrase loss (`protect`):** HtmlXL never stores passphrases, recovery backdoors, or plaintext DEKs. If a user forgets their passphrase, encrypted data cannot be recovered.
+- **Enabling `protect` in `optional` mode:** Enabling protection at runtime immediately encrypts browser Drafts and IndexedDB checkpoints, but cannot erase previously saved plaintext `.html` copies already on disk until the user overwrites or manually deletes them.
+- **Meta CSP & static host headers:** `<meta http-equiv="Content-Security-Policy">` blocks inline script/style injection and unauthorized `fetch`/`XHR` origins, but cannot enforce HTTP-only headers (`Strict-Transport-Security`, `frame-ancestors`, `X-Content-Type-Options`). For `--with https` deployments, optionally configure host response headers (see `docs/api/https.md`).
 - **No main-thread SQLite fallback:** If Dedicated Workers or WebAssembly are unavailable, stateful apps fail explicitly rather than degrading to Main Thread execution.
-- **No automatic conflict merge:** Diverged edit lineages, same-revision mismatched snapshots, and future schema versions pause writes and require explicit user choice rather than merging silently.
+- **No automatic conflict merge:** Diverged edit lineages, same-revision mismatched snapshots, passphrase `keyEpoch` mismatches, and future schema versions pause writes and require explicit user choice rather than merging silently.
 
 ## Post-MVP Features Not Included in This Version
 - Document module (`--with sqlite document`)
 - Router (`--with router`)
-- Cloudflare D1 remote storage (`--with d1`)
-- Optional encryption (`--with encryption`)

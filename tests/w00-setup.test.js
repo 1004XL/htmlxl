@@ -59,7 +59,6 @@ test('package.json maintains approved boundaries, implemented exports/bin, and e
 	// Post-MVP unimplemented subpaths must NOT be exported prematurely
 	assert.equal(pkg.exports['./document'], undefined);
 	assert.equal(pkg.exports['./router'], undefined);
-	assert.equal(pkg.exports['./d1'], undefined);
 	assert.equal(pkg.exports['./encryption'], undefined);
 
 	for (const entry of pkg.files) {

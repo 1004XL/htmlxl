@@ -7,7 +7,7 @@
 
 **1004XL**에서 만든, 선택적 포터블 SQLite 영속성을 갖춘 **단일 독립 실행 HTML 애플리케이션(Self-Contained HTML App)** 구축용 모듈형 · AI-Agent-First 프레임워크입니다.
 
-> **릴리스 안내 (`v0.1.1`):** `htmlxl` 최신 공개 MVP 패치 릴리스입니다. Primary 검증 환경은 Windows 데스크톱 Chrome 및 Edge (`file://`, 오프라인)이며, 현재 플랫폼 지원 등급과 저장소 한계는 [지원 플랫폼 및 제한사항](docs/LIMITATIONS.md)을 참고하세요.
+> **릴리스 안내 (`v0.2.0`):** 정적 호스팅(`https`), Cloudflare D1 어댑터(`d1`), 클라이언트 Web Crypto 암호화(`protect`) 모듈(`--with sqlite protect`, `--with https`, `--with https d1`, `--with https protect d1`)과 `mountProtectGate` · `mountProtectSettings` Headless System UI가 추가되었습니다. Primary 검증 환경은 Windows 데스크톱 Chrome 및 Edge (`file://` 오프라인 + 로컬 HTTP)이며, 현재 플랫폼 지원 등급과 보안 경계는 [지원 플랫폼 및 제한사항](docs/LIMITATIONS.md)을 참고하세요.
 
 ---
 
@@ -24,6 +24,7 @@
   - [SQLite 데이터베이스 (`HtmlXL.db`)](#sqlite-데이터베이스-htmlxldb)
   - [영속성 · Self-Save · 백업 · 복구 (`HtmlXL.storage`)](#영속성--self-save--백업--복구-htmlxlstorage)
   - [스키마 마이그레이션 (`src/database/migrations/`)](#스키마-마이그레이션-srcdatabasemigrations)
+  - [선택 모듈: `https` · `d1` · `protect`](#선택-모듈-https--d1--protect)
 - [Headless System UI (`htmlxl/system-ui`)](#headless-system-ui-htmlxlsystem-ui)
 - [저장 상태의 정확한 구분 (Save Status Honesty)](#저장-상태의-정확한-구분-save-status-honesty)
 - [오프라인 `file://` 실행 검증](#오프라인-file-실행-검증)
@@ -62,6 +63,12 @@ npx htmlxl create my-calculator
 # 1b. SQLite Dedicated Worker가 포함된 Stateful 앱 생성
 npx htmlxl create my-notes --with sqlite
 
+# 1c. 클라이언트 암호화가 적용된 오프라인 SQLite 앱 생성 (PBKDF2 + AES-256-GCM)
+npx htmlxl create my-vault --with sqlite protect
+
+# 1d. 정적 HTTPS + Cloudflare D1 + Zero-Knowledge E2EE 앱 생성
+npx htmlxl create my-cloud-vault --with https protect d1
+
 cd my-notes
 npm install
 npm run dev       # 로컬 Vite 개발 서버 (127.0.0.1)
@@ -84,9 +91,13 @@ npx htmlxl --version
 
 ### 옵션 및 규칙
 - `[name]`: 생성할 프로젝트 폴더명(반드시 `--` 옵션 **앞**에 위치). 대화형 터미널에서 생략하면 이름을 물어보며, 비대화형 환경에서 생략 시 0이 아닌 종료 코드로 실패합니다. 비어 있지 않은 기존 폴더는 절대 덮어쓰지 않습니다.
-- `--with <module ...>`: 공백으로 구분해 여러 공식 모듈 선택 가능(다음 `--` 옵션 전까지 인식, 중복 자동 제거).
-  - `v0.1.1` 구현 모듈: `sqlite` (`profile: 'stateful'` 설정 및 `src/database/schema.sql`, `src/database/migrations/` 스캐폴딩).
-  - 후속 MVP 예정 모듈(`document`, `router`, `d1`, `encryption`)은 `v0.1.1`에 미포함이며, 요청 시 가짜 성공 없이 명시적 오류로 중단됩니다(`sqlite` 없이 `document`만 지정 시 R04 안내 문구 출력).
+- `--with <module ...>`: 공백으로 구분해 여러 공식 모듈 선택 가능(다음 `--` 옵션 전까지 인식, 중복 자동 제거, `D1`은 `d1`으로 정규화).
+  - `v0.2.0` 구현 모듈:
+    - `sqlite`: `profile: 'stateful'` 설정 및 `src/database/schema.sql`, `src/database/migrations/` 스캐폴딩(Dedicated Worker SQLite + Self-Save).
+    - `https`: 단일 정적 호스팅(`dist/index.html`), referrer/SEO 메타, `HtmlXL.https`, Mixed Content 차단. **`sqlite`와 동시 사용 금지**(`MODULE_CONFLICT`).
+    - `d1`: 허용된 HTTPS origin으로 사용자 소유 Cloudflare Worker와 통신하는 액션 기반 RPC 어댑터(`HtmlXL.d1`, API 토큰 내장 금지).
+    - `protect`: 무의존 Web Crypto 암호화(`HtmlXL.protect`, `PBKDF2-SHA-256` 60만 회 + KEK/DEK + `AES-256-GCM`). **`sqlite` 또는 `d1` 중 하나 이상 필수**(`MODULE_DEPENDENCY_MISSING`).
+  - 후속 예정 모듈(`document`, `router`)은 미포함이며, 요청 시 가짜 성공 없이 명시적 오류로 중단됩니다(`sqlite` 없이 `document`만 지정 시 R04 안내 문구 출력).
 - `--template <name>`: 시작 보일러플레이트 선택(기본값: `base`).
 - `validate [target]`: `dist` 디렉터리(기본값 `dist`) 또는 지정한 `.html` 파일을 검사하여 단일 HTML 여부, `#htmlxl-manifest`, `#htmlxl-database`, `#htmlxl-licenses`, CSP 스크립트/스타일 해시, 금지된 외부 리소스를 검증합니다.
 
@@ -183,8 +194,8 @@ await HtmlXL.start({
 - `HtmlXL.config` — 정규화된 설정 객체
 - `HtmlXL.status` — `'IDLE' | 'INITIALIZING' | 'RUNNING' | 'DISPOSING' | 'DISPOSED' | 'ERROR'`
 - `HtmlXL.capabilities` — 현재 프로파일에 필요한 브라우저 API 탐지 결과
-- `HtmlXL.hasModule(id)` — `'sqlite'`, `'storage'` 활성화 여부 확인
-- `HtmlXL.events` — 표준 `EventTarget` (`app:ready`, `app:error`, `app:dispose`, `storage:*` 이벤트 발생)
+- `HtmlXL.hasModule(id)` — `'sqlite'`, `'storage'`, `'https'`, `'d1'`, `'protect'` 활성화 여부 확인
+- `HtmlXL.events` — 표준 `EventTarget` (`app:*`, `storage:*`, `d1:*`, `protect:*` 이벤트 발생)
 - `await HtmlXL.start({ mount })` / `await HtmlXL.dispose()` — 초기화·마운트 실패 시 이미 초기화된 모듈을 역순으로 안전하게 롤백
 
 ### SQLite 데이터베이스 (`HtmlXL.db`)
@@ -262,6 +273,12 @@ HtmlXL.storage.configure({ autosave: true, checkpointIntervalMs: 300000, autoSav
 - 구버전 임베디드 HTML(`PRAGMA user_version < schemaVersion`)을 열면 마이그레이션 직전 바이너리 스냅샷을 IndexedDB에 백업한 뒤, 각 단계를 트랜잭션(`BEGIN IMMEDIATE ... COMMIT`)과 무결성/외래 키 검사로 안전하게 적용합니다.
 - 더 미래 버전의 스키마(`user_version > schemaVersion`)이거나 중간 단계 파일이 누락된 경우 자동 다운그레이드하지 않고 쓰기를 중단(`schema-migration-blocked`)합니다.
 
+### 선택 모듈: `https` · `d1` · `protect`
+
+- **정적 HTTPS 호스팅 (`--with https`):** 기본 산출물을 `dist/index.html`로 생성하고 `<meta name="referrer">` 및 이스케이프된 SEO/OG 태그, `HtmlXL.https.getInfo()`, Mixed Content(`http://`) 빌드/검증 차단을 제공합니다(`sqlite`와 동시 사용 금지). 자세한 내용: [`docs/api/https.md`](docs/api/https.md).
+- **Cloudflare D1 어댑터 (`--with https d1` 또는 `--with d1`):** 브라우저에서 원시 SQL이나 Cloudflare REST API 토큰을 보내지 않고, 사용자 소유 Cloudflare Worker와 액션 기반 RPC(`HtmlXL.d1.invoke()`, `batch()`)로 통신합니다(`network.allowedOrigins` 강제, 쓰기 타임아웃 시 `D1_UNCERTAIN_WRITE` 구분). 자세한 내용: [`docs/api/d1.md`](docs/api/d1.md).
+- **클라이언트 암호화 (`--with sqlite protect` 또는 `--with https protect d1`):** 외부 라이브러리 없이 Web Crypto(`PBKDF2-SHA-256` 600,000회 + KEK/DEK + `AES-256-GCM`, `HXLENC\x01`)로 동작합니다. `sqlite` 조합에서는 HTML 내장 DB · IndexedDB 스냅샷 · 브라우저 Draft 3계층을 모두 암호화하고 빌드 시 `database.seed` (`seed.sql` + `HTMLXL_PROTECT_PASSPHRASE`) 암호화 및 암호 변경 시 DEK 회전을 지원합니다. `d1` 조합에서는 잠금 시 요청 차단과 `encryptData()` / `decryptData()` 기반 Zero-Knowledge E2EE를 제공합니다. 자세한 내용: [`docs/api/protect.md`](docs/api/protect.md).
+
 ---
 
 ## Headless System UI (`htmlxl/system-ui`)
@@ -273,6 +290,8 @@ import 'virtual:htmlxl/app';
 import 'htmlxl/system-ui/basic.css'; // 선택 사항: :where 스코프 기반 최소 스타일
 import {
 	mountBackupControls,
+	mountProtectGate,
+	mountProtectSettings,
 	mountRecoveryControls,
 	mountSaveControls,
 	mountSaveStatus,
@@ -280,7 +299,8 @@ import {
 	mountSystemError,
 } from 'htmlxl/system-ui';
 
-// 시작 단계 충돌/복구 시 교착을 막기 위해 HtmlXL.start() 전에 마운트 권장
+// 시작 단계 잠금/충돌/복구 교착을 막기 위해 HtmlXL.start() 전에 마운트 권장
+mountProtectGate(document.getElementById('protect-gate-host')); // --with protect 사용 시
 mountRecoveryControls(document.getElementById('recovery-host'));
 mountSystemError(document.getElementById('error-host'));
 
@@ -290,6 +310,7 @@ await HtmlXL.start({
 		mountSaveStatus(document.getElementById('save-status'));
 		mountStorageSettings(document.getElementById('storage-settings'));
 		mountBackupControls(document.getElementById('backup-controls'));
+		mountProtectSettings(document.getElementById('protect-settings')); // --with protect 사용 시
 	},
 });
 ```
@@ -335,6 +356,9 @@ HtmlXL은 브라우저 임시 반영과 실제 디스크 `.html` 파일 쓰기 �
 | `htmlxl/sqlite` | SQLite Dedicated Worker 런타임 (`runtime/sqlite`) |
 | `htmlxl/persistence` | 영속성 · Self-Save · 복구 · 백업 · 마이그레이션 모듈 (`runtime/selfsave`) |
 | `htmlxl/filesystem` | File System Access 쓰기 및 대상 파일 검증 (`runtime/filesystem`) |
+| `htmlxl/https` | 정적 HTTPS 호스팅 런타임 모듈 (`runtime/https`) |
+| `htmlxl/d1` | Cloudflare Worker D1 RPC 어댑터 모듈 (`runtime/d1`) |
+| `htmlxl/protect` | 무의존 Web Crypto 암호화 모듈 (`runtime/protect`) |
 
 *(일반 앱 진입점 `src/main.js`에서는 런타임 모듈을 수동 조합하지 않고 `htmlxl/vite`가 제공하는 `'virtual:htmlxl/app'`을 import해 사용합니다.)*
 
@@ -349,16 +373,16 @@ HtmlXL은 브라우저 임시 반영과 실제 디스크 `.html` 파일 쓰기 �
 
 ## 지원 플랫폼 및 제한사항
 
-| 등급 | 환경 | `v0.1.1` 검증 상태 |
+| 등급 | 환경 | `v0.2.0` 검증 상태 |
 |---|---|---|
-| Primary | Windows 11 데스크톱 — Google Chrome (`158`), Microsoft Edge (`159`) 오프라인 `file://` | Headless CDP 자동 검증 통과 (`showSaveFilePicker` OS 대화상자 수동 클릭은 별도 확인 필요) |
-| Secondary | macOS / Linux 데스크톱 (Chrome, Edge, Firefox, Safari), Android (Chrome, Samsung Internet) | `v0.1.1` 미검증 |
+| Primary | Windows 11 데스크톱 — Google Chrome (`159`), Microsoft Edge (`159`) 오프라인 `file://` 및 로컬 HTTP | Headless CDP 자동 검증 통과 (`stateless`, `sqlite`, `https`, `sqlite + protect`, `https + protect + d1`; `showSaveFilePicker` OS 대화상자 수동 클릭은 별도 확인 필요) |
+| Secondary | macOS / Linux 데스크톱 (Chrome, Edge, Firefox, Safari), Android (Chrome, Samsung Internet) | `v0.2.0` 미검증 |
 | Best Effort | iOS / iPadOS Safari 및 기타 최신 브라우저 | 미검증 (`showSaveFilePicker` 미지원 환경에서는 다운로드 폴백 동작) |
 | Unsupported | 인앱 웹뷰, IE 및 ESM / Dedicated Worker / WebAssembly 미지원 구형 브라우저 | 미지원 |
 
 주요 제약 사항(자세한 내용: [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md)):
 - Chromium 계열 브라우저는 로컬 `file://` 경로를 하나의 공유 origin으로 취급합니다. HtmlXL은 `htmlxl:{appId}:{documentId}:...` 키 격리와 계보(lineage) 검증으로 충돌을 막습니다.
-- `v0.1.1`에서는 로컬 Draft, IndexedDB 스냅샷, HTML 내장 SQLite 바이너리가 평문으로 저장됩니다(암호화는 후속 후보). 비밀 키나 API 토큰을 포함하지 마세요.
+- `--with protect`를 사용하지 않으면 로컬 Draft, IndexedDB 스냅샷, HTML 내장 SQLite 바이너리가 평문으로 저장됩니다. 암호화가 필요하면 `--with sqlite protect` 또는 `--with https protect d1`을 사용하세요(단, 분실한 암호는 복구 불가).
 - OS/브라우저 강제 종료 상황에서는 지연 flush되는 `localStorage`보다 완료(`oncomplete`)된 `IndexedDB` 트랜잭션의 내구성이 훨씬 높습니다.
 
 ---
@@ -373,8 +397,8 @@ HtmlXL은 브라우저 임시 반영과 실제 디스크 `.html` 파일 쓰기 �
 - [`docs/PROJECT_STRUCTURE.md`](docs/PROJECT_STRUCTURE.md) — 앱 디렉터리 표준 구조
 - [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) — `htmlxl.config.js` 전체 명세
 - [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md) — 브라우저 지원, `file://` 한계 및 보안 경계
-- API 레퍼런스: [`core`](docs/api/core.md) · [`sqlite`](docs/api/sqlite.md) · [`storage`](docs/api/storage.md) · [`system-ui`](docs/api/system-ui.md) · [`events-errors`](docs/api/events-errors.md)
-- 레시피: [`offline-calculator`](docs/recipes/offline-calculator.md) · [`stateful-notes`](docs/recipes/stateful-notes.md)
+- API 레퍼런스: [`core`](docs/api/core.md) · [`sqlite`](docs/api/sqlite.md) · [`storage`](docs/api/storage.md) · [`https`](docs/api/https.md) · [`d1`](docs/api/d1.md) · [`protect`](docs/api/protect.md) · [`system-ui`](docs/api/system-ui.md) · [`events-errors`](docs/api/events-errors.md)
+- 레시피: [`offline-calculator`](docs/recipes/offline-calculator.md) · [`stateful-notes`](docs/recipes/stateful-notes.md) · [`protected-vault`](docs/recipes/protected-vault.md) · [`static-https-d1-worker`](docs/recipes/static-https-d1-worker.md)
 - 변경 이력: [`CHANGELOG.md`](CHANGELOG.md)
 
 ---

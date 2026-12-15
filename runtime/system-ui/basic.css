@@ -6,6 +6,8 @@
 :where([data-hxl-component='backup-controls']),
 :where([data-hxl-component='save-status']),
 :where([data-hxl-component='storage-settings']),
+:where([data-hxl-component='protect-gate']),
+:where([data-hxl-component='protect-settings']),
 :where([data-hxl-component='system-error']) {
 	font: inherit;
 	color: var(--hxl-ui-text, CanvasText);
@@ -23,6 +25,8 @@
 :where([data-hxl-component='storage-settings'] button),
 :where([data-hxl-component='recovery-controls'] button),
 :where([data-hxl-component='conflict-controls'] button),
+:where([data-hxl-component='protect-gate'] button),
+:where([data-hxl-component='protect-settings'] button),
 :where([data-hxl-component='system-error'] button) {
 	font: inherit;
 	color: var(--hxl-ui-text, CanvasText);
@@ -69,7 +73,9 @@
 }
 
 :where([data-hxl-component='storage-settings']),
-:where([data-hxl-component='backup-controls']) {
+:where([data-hxl-component='backup-controls']),
+:where([data-hxl-component='protect-settings']),
+:where([data-hxl-component='protect-gate'] [data-hxl-part='panel']) {
 	display: flex;
 	flex-direction: column;
 	gap: var(--hxl-ui-gap, 0.5rem);
@@ -77,6 +83,16 @@
 	border: 1px solid var(--hxl-ui-border, currentColor);
 	border-radius: var(--hxl-ui-radius, 0.25rem);
 	background: var(--hxl-ui-bg, Canvas);
+}
+
+:where([data-hxl-component='protect-gate'] [data-hxl-part='form']),
+:where([data-hxl-component='protect-settings'] [data-hxl-part='enable-group']),
+:where([data-hxl-component='protect-settings'] [data-hxl-part='change-group']),
+:where([data-hxl-component='protect-settings'] [data-hxl-part='autolock-group']),
+:where([data-hxl-component='protect-settings'] [data-hxl-part='disable-group']) {
+	display: flex;
+	flex-direction: column;
+	gap: var(--hxl-ui-gap, 0.5rem);
 }
 
 :where([data-hxl-component='recovery-controls'] [data-hxl-part='dialog']),

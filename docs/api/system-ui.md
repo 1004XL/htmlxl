@@ -17,13 +17,19 @@ All mount functions take `(hostElement, options?)` and return `{ element, update
   - Pressing `Escape` / cancelling maps to safe `recover('defer')` (never deletes data).
   - **Important:** Mount recovery/conflict controls **before** `await HtmlXL.start()` so startup recovery prompts never deadlock.
 - `mountBackupControls(root, { importMode?, confirmReplace?, messages?, onBackup?, onImport?, onError? })`
+- `mountProtectGate(root, { onUnlock?, onSetup?, getKeyBundle?, messages? })`
+  - Renders an unlock or initial passphrase setup form (`needs-setup` / `locked`) enforcing minimum 8 characters, confirmation match, and mandatory irreversible passphrase loss acknowledgment, clearing password inputs immediately after use.
+  - Supports `getKeyBundle` / `onUnlock` / `onSetup` hooks for `d1 + protect` apps.
+  - **Important:** Mount `mountProtectGate()` **before** `await HtmlXL.start()` so deferred app mounts unlock cleanly without deadlock.
+- `mountProtectSettings(root, { messages? })`
+  - Manages Lock Now, `enable()` (in `optional` mode, showing honest plaintext-disk warning), `changePassphrase()` (rotates DEK), `configure({ autoLockMinutes })`, and `disable()` (hidden in `required` mode).
 - `mountSystemError(root, { messages? })`
-  - `role="alert"` banner showing sanitized error code + summary (redacts SQL) and deduplicating rapid identical error floods.
+  - `role="alert"` banner showing sanitized error code + summary for `app:error`, `storage:error`, and `d1:error` (redacts SQL) and deduplicating rapid identical error floods.
 - `DEFAULT_MESSAGES`: Frozen English message dictionary; pass partial overrides via `options.messages` (e.g. Korean labels).
 
 ## Public CSS Contract & Optional Basic Stylesheet
 All components render Light DOM with reserved attributes:
-- `data-hxl-component`: `'save-controls' | 'save-status' | 'storage-settings' | 'recovery-controls' | 'conflict-controls' | 'backup-controls' | 'system-error'`
+- `data-hxl-component`: `'save-controls' | 'save-status' | 'storage-settings' | 'recovery-controls' | 'conflict-controls' | 'backup-controls' | 'protect-gate' | 'protect-settings' | 'system-error'`
 - `data-hxl-part`: Public styling hook per child element (`save`, `save-as`, `download`, `message`, `detail`, `dialog`, `panel`, `actions`, `alert`, etc.)
 - `data-hxl-state`: CSS projection of component state (`idle`, `busy`, `error`, `open`, `hidden`, `dirty`, `saved`, `download-requested`, `read-only`, `manual-only`, etc.)
 

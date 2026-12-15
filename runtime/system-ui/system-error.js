@@ -84,6 +84,7 @@ export function mountSystemError(root, options = {}) {
 		};
 		listeners.on(rt.events, 'app:error', onErr);
 		listeners.on(rt.events, 'storage:error', onErr);
+		listeners.on(rt.events, 'd1:error', onErr);
 	}
 
 	root.append(container);

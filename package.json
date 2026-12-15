@@ -1,6 +1,6 @@
 {
 	"name": "htmlxl",
-	"version": "0.1.1",
+	"version": "0.2.0",
 	"description": "An opinionated, modular, agent-first framework for building self-contained HTML applications with optional portable SQLite persistence.",
 	"keywords": [
 		"htmlxl",
@@ -36,6 +36,9 @@
 		"./sqlite": "./runtime/sqlite/index.js",
 		"./persistence": "./runtime/selfsave/index.js",
 		"./filesystem": "./runtime/filesystem/index.js",
+		"./https": "./runtime/https/index.js",
+		"./d1": "./runtime/d1/index.js",
+		"./protect": "./runtime/protect/index.js",
 		"./system-ui": "./runtime/system-ui/index.js",
 		"./system-ui/basic.css": "./runtime/system-ui/basic.css",
 		"./vite": "./vite/index.js"

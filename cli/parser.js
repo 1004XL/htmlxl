@@ -1,19 +1,29 @@
-const IMPLEMENTED_MODULES = new Set(['sqlite']);
-const POST_MVP_MODULES = new Set(['document', 'router', 'd1', 'encryption']);
+import {
+	ERROR_CODES,
+	normalizeModuleId,
+	OFFICIAL_MODULE_SPECS,
+	validateModuleSelection,
+} from '../runtime/core/index.js';
+
 const AVAILABLE_TEMPLATES = new Set(['base']);
 
+function listImplementedModules() {
+	return Object.values(OFFICIAL_MODULE_SPECS)
+		.filter((spec) => spec.implemented)
+		.map((spec) => spec.id);
+}
+
 export class CliUsageError extends Error {
-	constructor(message, { exitCode = 1 } = {}) {
+	constructor(message, { exitCode = 1, code = null } = {}) {
 		super(message);
 		this.name = 'CliUsageError';
 		this.exitCode = exitCode;
+		this.code = code;
 	}
 }
 
 export function normalizeModuleToken(raw) {
-	const cleaned = String(raw ?? '').trim();
-	if (!cleaned) return '';
-	return cleaned.toLowerCase();
+	return normalizeModuleId(raw, { lowercaseUnknown: true });
 }
 
 export function validateCreateSelections({
@@ -39,23 +49,57 @@ export function validateCreateSelections({
 		}
 	}
 
-	// R04 / A08: Explicit dependency guidance when 'document' is requested without 'sqlite'
-	if (seen.has('document') && !seen.has('sqlite')) {
-		const target = name || '<name>';
+	const target = name || '<name>';
+
+	// Check legacy 'encryption' alias explicitly before generic unknown check
+	if (seen.has('encryption')) {
 		throw new CliUsageError(
-			`The 'document' module requires 'sqlite'. SQLite must be explicitly included. Please use: npx htmlxl create ${target} --with sqlite document`,
+			`The 'encryption' module name was superseded by 'protect' (CP-014, planned for W17; requires 'sqlite' or 'd1'). Implemented modules: ${listImplementedModules().join(', ')}.`,
 		);
 	}
 
-	for (const mod of normalized) {
-		if (POST_MVP_MODULES.has(mod)) {
+	// R04 / A08 / MC01 / MC02: Validate module conflicts and dependencies before implementation gate
+	try {
+		validateModuleSelection(normalized, { lowercaseUnknown: true });
+	} catch (err) {
+		if (err.code === ERROR_CODES.MODULE_CONFLICT) {
 			throw new CliUsageError(
-				`The '${mod}' module is planned for a post-MVP release and is not yet implemented in HtmlXL ${frameworkVersion}. Implemented modules: ${[...IMPLEMENTED_MODULES].join(', ')}.`,
+				`MODULE_CONFLICT: ${err.message} Static-hosted 'https' apps cannot overwrite local HTML files and must not be combined with 'sqlite'.`,
+				{ code: ERROR_CODES.MODULE_CONFLICT },
 			);
 		}
-		if (!IMPLEMENTED_MODULES.has(mod)) {
+		if (err.code === ERROR_CODES.MODULE_DEPENDENCY_MISSING) {
+			if (err.module === 'document') {
+				throw new CliUsageError(
+					`The 'document' module requires 'sqlite'. SQLite must be explicitly included. Please use: npx htmlxl create ${target} --with sqlite document`,
+					{ code: ERROR_CODES.MODULE_DEPENDENCY_MISSING },
+				);
+			}
+			if (err.module === 'protect') {
+				throw new CliUsageError(
+					`MODULE_DEPENDENCY_MISSING: The 'protect' module requires 'sqlite' or 'd1'. Please use: npx htmlxl create ${target} --with sqlite protect (or --with https protect d1).`,
+					{ code: ERROR_CODES.MODULE_DEPENDENCY_MISSING },
+				);
+			}
 			throw new CliUsageError(
-				`Unknown HtmlXL module "${mod}". Implemented modules: ${[...IMPLEMENTED_MODULES].join(', ')}.`,
+				`MODULE_DEPENDENCY_MISSING: ${err.message}`,
+				{ code: ERROR_CODES.MODULE_DEPENDENCY_MISSING },
+			);
+		}
+		throw new CliUsageError(err.message);
+	}
+
+	const implemented = listImplementedModules();
+	for (const mod of normalized) {
+		const spec = OFFICIAL_MODULE_SPECS[mod];
+		if (!spec) {
+			throw new CliUsageError(
+				`Unknown HtmlXL module "${mod}". Implemented modules: ${implemented.join(', ')}.`,
+			);
+		}
+		if (!spec.implemented) {
+			throw new CliUsageError(
+				`The '${mod}' module is planned (${spec.plannedStage}) and is not yet implemented in HtmlXL ${frameworkVersion}. Implemented modules: ${implemented.join(', ')}.`,
 			);
 		}
 	}
@@ -196,12 +240,15 @@ export function formatHelpText(version = '0.0.0') {
 		'  npx htmlxl --version',
 		'',
 		'Options for create:',
-		'  --with <module ...>   Include official HtmlXL modules (MVP: sqlite)',
+		'  --with <module ...>   Include official HtmlXL modules (sqlite, https, d1, protect)',
 		'  --template <name>     Starter boilerplate (default: base)',
 		'',
 		'Examples:',
 		'  npx htmlxl create my-calc',
 		'  npx htmlxl create my-notes --with sqlite',
+		'  npx htmlxl create my-vault --with sqlite protect',
+		'  npx htmlxl create my-site --with https',
+		'  npx htmlxl create my-cloud --with https protect d1',
 		'  npx htmlxl validate dist',
 		'',
 	].join('\n');

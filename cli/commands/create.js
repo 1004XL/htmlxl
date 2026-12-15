@@ -110,6 +110,159 @@ function copyTemplateDirectory(srcDir, destDir, tokens, writtenFiles) {
 	}
 }
 
+function buildComposedConfigSource({
+	appId,
+	appName,
+	profile,
+	modules,
+	outputFilename,
+}) {
+	const hasSqlite = modules.includes('sqlite');
+	const hasHttps = modules.includes('https');
+	const hasD1 = modules.includes('d1');
+	const hasProtect = modules.includes('protect');
+
+	const lines = [
+		'export default {',
+		'\tapp: {',
+		`\t\tid: ${JSON.stringify(appId)},`,
+		`\t\tname: ${JSON.stringify(appName)},`,
+		"\t\tversion: '0.1.0',",
+		'\t},',
+		`\tprofile: ${JSON.stringify(profile)},`,
+	];
+
+	if (modules.length > 0) {
+		lines.push(
+			`\tmodules: [${modules.map((m) => `'${m}'`).join(', ')}],`,
+		);
+	}
+
+	lines.push(
+		'\toutput: {',
+		`\t\tfilename: ${JSON.stringify(outputFilename)},`,
+		'\t},',
+	);
+
+	if (hasSqlite) {
+		lines.push(
+			'\tdatabase: {',
+			"\t\tschema: './src/database/schema.sql',",
+			"\t\tmigrations: './src/database/migrations',",
+			'\t},',
+			'\tpersistence: {',
+			'\t\tautosave: true,',
+			'\t\tcheckpointIntervalMs: 60000,',
+			'\t},',
+		);
+	}
+
+	if (hasHttps) {
+		lines.push(
+			'\thttps: {',
+			"\t\treferrer: 'strict-origin-when-cross-origin',",
+			'\t\tmeta: {',
+			`\t\t\tdescription: ${JSON.stringify(appName)},`,
+			'\t\t},',
+			'\t},',
+		);
+	}
+
+	if (hasD1) {
+		lines.push('\td1: {', '\t\ttimeoutMs: 15000,', '\t},');
+	}
+
+	if (hasProtect) {
+		lines.push(
+			'\tprotect: {',
+			"\t\tmode: 'optional',",
+			'\t\tautoLockMinutes: 0,',
+			'\t},',
+		);
+	}
+
+	lines.push(
+		'\tnetwork: {',
+		'\t\tenabled: false,',
+		...(hasD1
+			? [
+					"\t\t// Set enabled: true and add your Cloudflare Worker bare https:// origin in allowedOrigins: ['https://your-worker.example.workers.dev']",
+				]
+			: []),
+		'\t},',
+		'};',
+		'',
+	);
+
+	return lines.join('\n');
+}
+
+function buildComposedMainSource({ modules }) {
+	const hasSqlite = modules.includes('sqlite');
+	const hasHttps = modules.includes('https');
+	const hasD1 = modules.includes('d1');
+	const hasProtect = modules.includes('protect');
+
+	const lines = [
+		"import 'virtual:htmlxl/app';",
+		"import './styles/main.css';",
+	];
+	if (hasD1) {
+		lines.push("import { createD1Transport } from './d1/transport.js';");
+	}
+	lines.push('', 'await HtmlXL.start({', '\tmount() {');
+	if (hasD1) {
+		lines.push(
+			'\t\t// Configure your Cloudflare Worker HTTPS API endpoint when ready:',
+			"\t\tHtmlXL.d1.configure({ transport: createD1Transport({ endpoint: '' }) });",
+		);
+	}
+	lines.push(
+		"\t\tconst root = document.getElementById('app');",
+		'\t\tif (!root) return;',
+		"\t\troot.textContent = '';",
+		'',
+		"\t\tconst heading = document.createElement('h1');",
+		'\t\theading.textContent = HtmlXL.info.appName;',
+		'',
+		'\t\tconst summary = [];',
+	);
+	if (hasSqlite) {
+		lines.push(
+			'\t\tconst storageStatus = HtmlXL.storage.getStatus();',
+			'\t\tsummary.push(`sqlite:${storageStatus.storageMode}`);',
+		);
+	}
+	if (hasHttps) {
+		lines.push(
+			'\t\tconst httpsInfo = HtmlXL.https.getInfo();',
+			"\t\tsummary.push(`https:${httpsInfo.protocol || 'unknown'}`);",
+		);
+	}
+	if (hasD1) {
+		lines.push(
+			'\t\tconst d1Status = HtmlXL.d1.getStatus();',
+			'\t\tsummary.push(`d1:${d1Status.configured ? "configured" : "unconfigured"}`);',
+		);
+	}
+	if (hasProtect) {
+		lines.push(
+			'\t\tconst protectStatus = HtmlXL.protect.getStatus();',
+			'\t\tsummary.push(`protect:${protectStatus.state}`);',
+		);
+	}
+	lines.push(
+		"\t\tconst meta = document.createElement('p');",
+		"\t\tmeta.textContent = `HtmlXL ready (${summary.join(', ') || HtmlXL.info.profile}).`;",
+		'',
+		'\t\troot.append(heading, meta);',
+		'\t},',
+		'});',
+		'',
+	);
+	return lines.join('\n');
+}
+
 export async function runCreateCommand(
 	parsed,
 	{
@@ -169,7 +322,12 @@ export async function runCreateCommand(
 
 	const appId = slugifyAppId(cleanName);
 	const appName = toDisplayAppName(cleanName);
-	const outputFilename = toOutputFilename(cleanName);
+	const hasSqlite = selections.modules.includes('sqlite');
+	const hasHttps = selections.modules.includes('https');
+	const hasD1 = selections.modules.includes('d1');
+	const outputFilename = hasHttps
+		? 'index.html'
+		: toOutputFilename(cleanName);
 
 	const tokens = {
 		APP_ID: appId,
@@ -191,7 +349,7 @@ export async function runCreateCommand(
 	// Always create user directions/ directory (empty, never overwriting existing files)
 	mkdirSync(join(targetDir, 'directions'), { recursive: true });
 
-	if (selections.modules.includes('sqlite')) {
+	if (hasSqlite) {
 		const sqliteOverlayDir = resolve(TEMPLATES_ROOT, 'overlays', 'sqlite');
 		copyTemplateDirectory(
 			sqliteOverlayDir,
@@ -202,6 +360,63 @@ export async function runCreateCommand(
 		mkdirSync(join(targetDir, 'src', 'database', 'migrations'), {
 			recursive: true,
 		});
+	}
+
+	if (hasHttps) {
+		const httpsOverlayDir = resolve(TEMPLATES_ROOT, 'overlays', 'https');
+		copyTemplateDirectory(httpsOverlayDir, targetDir, tokens, writtenFiles);
+	}
+
+	if (hasD1) {
+		const d1OverlayDir = resolve(TEMPLATES_ROOT, 'overlays', 'd1');
+		// If sqlite already created src/database/schema.sql, keep sqlite schema and only copy transport.js
+		if (hasSqlite) {
+			const destTransport = join(targetDir, 'src', 'd1', 'transport.js');
+			mkdirSync(dirname(destTransport), { recursive: true });
+			const raw = readFileSync(
+				join(d1OverlayDir, 'src', 'd1', 'transport.js'),
+				'utf8',
+			);
+			writeFileSync(
+				destTransport,
+				renderTemplateText(raw, tokens),
+				'utf8',
+			);
+			writtenFiles.push(destTransport);
+		} else {
+			copyTemplateDirectory(
+				d1OverlayDir,
+				targetDir,
+				tokens,
+				writtenFiles,
+			);
+		}
+	}
+
+	// When combining multiple modules or selecting d1/protect, compose unified config & entrypoint cleanly
+	if (
+		selections.modules.length > 1 ||
+		hasD1 ||
+		selections.modules.includes('protect')
+	) {
+		const configPath = join(targetDir, 'htmlxl.config.js');
+		writeFileSync(
+			configPath,
+			buildComposedConfigSource({
+				appId,
+				appName,
+				profile: selections.profile,
+				modules: selections.modules,
+				outputFilename,
+			}),
+			'utf8',
+		);
+		const mainPath = join(targetDir, 'src', 'main.js');
+		writeFileSync(
+			mainPath,
+			buildComposedMainSource({ modules: selections.modules }),
+			'utf8',
+		);
 	}
 
 	const relName = basename(targetDir);

@@ -546,10 +546,15 @@ test('W10 public docs, README.md, README_KR.md, CHANGELOG.md, and llms.txt exist
 		'docs/api/core.md',
 		'docs/api/sqlite.md',
 		'docs/api/storage.md',
+		'docs/api/https.md',
+		'docs/api/d1.md',
+		'docs/api/protect.md',
 		'docs/api/system-ui.md',
 		'docs/api/events-errors.md',
 		'docs/recipes/offline-calculator.md',
 		'docs/recipes/stateful-notes.md',
+		'docs/recipes/protected-vault.md',
+		'docs/recipes/static-https-d1-worker.md',
 	]) {
 		assert.ok(existsSync(resolve(ROOT, rel)), `Missing public doc: ${rel}`);
 	}

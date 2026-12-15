@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
 	ERROR_CODES,
 	HtmlXLError,
+	OFFICIAL_MODULE_SPECS,
 	validateConfig,
 } from '../../runtime/core/index.js';
 
@@ -140,11 +141,12 @@ export function resolveBuildConfig(rawConfig, options = {}) {
 		);
 	}
 
-	const allowedModules =
-		config.profile === 'stateful' ? new Set(['sqlite']) : new Set();
-	const unsupportedModules = config.modules.filter(
-		(m) => !allowedModules.has(m),
-	);
+	const unsupportedModules = config.modules.filter((m) => {
+		const spec = OFFICIAL_MODULE_SPECS[m];
+		if (!spec || !spec.implemented) return true;
+		if (m === 'sqlite' && config.profile !== 'stateful') return true;
+		return false;
+	});
 	if (unsupportedModules.length > 0) {
 		throw new HtmlXLError(
 			ERROR_CODES.MODULE_NOT_FOUND,
@@ -198,8 +200,25 @@ export function resolveBuildConfig(rawConfig, options = {}) {
 			.slice(0, 16);
 	}
 
+	const hasHttps = config.modules.includes('https');
+	const hasD1 = config.modules.includes('d1');
+	const hasProtect = config.modules.includes('protect');
 	const outputFilename =
-		config.output?.filename ?? defaultOutputFilename(info.appName);
+		config.output?.filename ??
+		(hasHttps ? 'index.html' : defaultOutputFilename(info.appName));
+
+	let seedSql = null;
+	if (hasProtect && config.protect?.seed) {
+		const seedAbs = resolve(projectRoot, config.protect.seed);
+		if (!existsSync(seedAbs)) {
+			throw new HtmlXLError(
+				ERROR_CODES.CONFIG_INVALID,
+				`Configured protect.seed SQL file not found at "${config.protect.seed}" (resolved: "${seedAbs}").`,
+				{ module: 'vite' },
+			);
+		}
+		seedSql = readFileSync(seedAbs, 'utf8');
+	}
 
 	const manifest = Object.freeze({
 		formatVersion: info.formatVersion,
@@ -210,6 +229,31 @@ export function resolveBuildConfig(rawConfig, options = {}) {
 		profile: info.profile,
 		...(buildId ? { buildId } : {}),
 		...(config.profile === 'stateful' ? { schemaVersion } : {}),
+		...(hasHttps
+			? {
+					https: {
+						referrer:
+							config.https?.referrer ??
+							'strict-origin-when-cross-origin',
+					},
+				}
+			: {}),
+		...(hasD1
+			? {
+					d1: {
+						timeoutMs: config.d1?.timeoutMs ?? 15000,
+					},
+				}
+			: {}),
+		...(hasProtect
+			? {
+					protect: {
+						mode: config.protect?.mode ?? 'optional',
+						autoLockMinutes: config.protect?.autoLockMinutes ?? 0,
+						seeded: Boolean(seedSql),
+					},
+				}
+			: {}),
 		modules: [...config.modules],
 		network: {
 			enabled: config.network.enabled,
@@ -223,10 +267,14 @@ export function resolveBuildConfig(rawConfig, options = {}) {
 		manifest,
 		outputFilename,
 		schemaSql,
+		seedSql,
 		schemaVersion,
 		migrations,
 		licenseNotice,
 		coreEntryPath: resolve(REPO_ROOT, 'runtime/core/index.js'),
+		httpsEntryPath: resolve(REPO_ROOT, 'runtime/https/index.js'),
+		d1EntryPath: resolve(REPO_ROOT, 'runtime/d1/index.js'),
+		protectEntryPath: resolve(REPO_ROOT, 'runtime/protect/index.js'),
 		sqliteEntryPath: resolve(REPO_ROOT, 'runtime/sqlite/index.js'),
 		sqliteWorkerPath: resolve(
 			REPO_ROOT,

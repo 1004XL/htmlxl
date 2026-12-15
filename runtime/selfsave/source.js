@@ -45,6 +45,7 @@ export function readEmbeddedDatabaseBlock(doc = globalThis.document) {
 			format: 'sqlite3',
 			encoding: 'base64',
 			isBackup: false,
+			isEncrypted: false,
 			base64: '',
 			bytes: null,
 		};
@@ -64,6 +65,7 @@ export function readEmbeddedDatabaseBlock(doc = globalThis.document) {
 	const format = (el.getAttribute('data-format') || '').trim();
 	const encoding = (el.getAttribute('data-encoding') || '').trim();
 	const isBackup = el.getAttribute('data-backup') === 'true';
+	const isEncrypted = el.getAttribute('data-encrypted') === 'true';
 	const rawBase64 = (el.textContent || '').trim();
 
 	if (format !== 'sqlite3' || encoding !== 'base64') {
@@ -94,6 +96,7 @@ export function readEmbeddedDatabaseBlock(doc = globalThis.document) {
 		format,
 		encoding,
 		isBackup,
+		isEncrypted,
 		base64: rawBase64,
 		bytes,
 	};

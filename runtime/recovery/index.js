@@ -414,11 +414,24 @@ export function createRecoveryController({
 		emit('storage:recoveryrequired', getRecoveryInfo());
 	}
 
+	function markProtectEpochConflict(details = {}) {
+		coordinator.markWriteRestricted(true);
+		pendingRecovery = {
+			action: 'conflict',
+			reason: 'protect-key-epoch-mismatch',
+			safeAutoRecover: false,
+			choices: ['open-saved-file', 'independent-copy', 'defer'],
+			details,
+		};
+		emit('storage:conflict', getRecoveryInfo());
+	}
+
 	return {
 		setupLock,
 		evaluateStartup,
 		handleWorkerTerminated,
 		markMigrationBlocked,
+		markProtectEpochConflict,
 		getRecoveryInfo,
 		recover,
 		dispose() {

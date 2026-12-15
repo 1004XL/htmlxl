@@ -16,7 +16,7 @@ function assertSafeBase64(dbBase64) {
 
 export function composeSelfSavedHtml(
 	initialSource,
-	{ dbBase64, backup = false, env = globalThis } = {},
+	{ dbBase64, backup = false, encrypted = false, env = globalThis } = {},
 ) {
 	if (typeof initialSource !== 'string' || !initialSource.includes('<html')) {
 		throw new HtmlXLError(
@@ -58,6 +58,11 @@ export function composeSelfSavedHtml(
 		} else {
 			dbSlot.removeAttribute('data-backup');
 		}
+		if (encrypted) {
+			dbSlot.setAttribute('data-encrypted', 'true');
+		} else {
+			dbSlot.removeAttribute('data-encrypted');
+		}
 		dbSlot.textContent = dbBase64;
 
 		const doctype = doc.doctype
@@ -77,9 +82,10 @@ export function composeSelfSavedHtml(
 		);
 	}
 	const backupAttr = backup ? ' data-backup="true"' : '';
+	const encryptedAttr = encrypted ? ' data-encrypted="true"' : '';
 	const openTag = '<' + 'script';
 	const closeTag = '</' + 'script>';
-	const replacement = `${openTag} id="htmlxl-database" type="application/octet-stream" data-format="sqlite3" data-encoding="base64" data-state="embedded"${backupAttr}>${dbBase64}${closeTag}`;
+	const replacement = `${openTag} id="htmlxl-database" type="application/octet-stream" data-format="sqlite3" data-encoding="base64" data-state="embedded"${backupAttr}${encryptedAttr}>${dbBase64}${closeTag}`;
 	const match = dbMatches[0];
 	return (
 		initialSource.slice(0, match.start) +
@@ -117,6 +123,7 @@ function scanTopLevelScripts(html) {
 			format: getAttr('data-format'),
 			encoding: getAttr('data-encoding'),
 			isBackup: getAttr('data-backup') === 'true',
+			isEncrypted: getAttr('data-encrypted') === 'true',
 			body: html.slice(contentStart, closeIndex),
 		});
 		pos = closeIndex + closeLiteral.length;
@@ -154,6 +161,7 @@ export function extractExternalHtmlDataBlock(htmlText, env = globalThis) {
 			format: (dbSlot.getAttribute('data-format') || '').trim(),
 			encoding: (dbSlot.getAttribute('data-encoding') || '').trim(),
 			isBackup: dbSlot.getAttribute('data-backup') === 'true',
+			isEncrypted: dbSlot.getAttribute('data-encrypted') === 'true',
 			base64: (dbSlot.textContent || '').trim(),
 		};
 	}
@@ -176,6 +184,7 @@ export function extractExternalHtmlDataBlock(htmlText, env = globalThis) {
 		format: dbBlock.format,
 		encoding: dbBlock.encoding,
 		isBackup: dbBlock.isBackup,
+		isEncrypted: dbBlock.isEncrypted,
 		base64: dbBlock.body.trim(),
 	};
 }

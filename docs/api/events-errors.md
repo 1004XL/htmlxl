@@ -17,6 +17,11 @@ All events are standard `CustomEvent` instances dispatched on `HtmlXL.events`. E
 | `storage:migrationrequired` | Schema upgrade blocked (future schema / missing step / SQL error) | `HtmlXL.storage.getRecoveryInfo()` |
 | `storage:migrated` | Sequential SQL migrations succeeded | `{ migrated: true, fromVersion, toVersion, stepsApplied, dataRevision }` |
 | `storage:error` | Draft/checkpoint/save error occurred | `{ error, stage? }` |
+| `d1:ready` | `HtmlXL.d1` module finishes initializing | `{ endpoint, auth, timeoutMs }` |
+| `d1:error` | Remote D1 request failed or timed out | `{ error, code, action? }` |
+| `protect:locked` | Vault starts locked/needs-setup or `lock()` completes | `{ state, mode? }` |
+| `protect:unlocked` | `setup()`, `unlock()`, or `unlockWithKeyBundle()` completes | `{ state: 'unlocked', keyEpoch, setup?, recoveredFromKeyEpochSnapshot?, hasKeyEpochConflict? }` |
+| `protect:changed` | Protection enabled, disabled, or passphrase/DEK rotated | `{ enabled, keyEpoch?, rotatedDek?, warning? }` |
 
 ## Structured Errors (`HtmlXLError` & `ERROR_CODES`)
 Runtime errors are instances of `HtmlXLError` (`err.code`, `err.message`, `err.module`, optional `err.cause`).
@@ -25,11 +30,10 @@ Runtime errors are instances of `HtmlXLError` (`err.code`, `err.message`, `err.m
 |---|---|
 | `CONFIG_INVALID` | Invalid or unknown `htmlxl.config.js` field, invalid profile, or invalid migration/schema config |
 | `MODULE_NOT_FOUND` | Requested module is unknown or not implemented in this version |
-| `MODULE_DEPENDENCY_MISSING` | Module requires another module not registered |
-| `MODULE_DEPENDENCY_CYCLE` | Circular module dependency detected |
-| `MODULE_CONFLICT` | Duplicate module ID or reserved API key collision |
-| `CAPABILITY_MISSING` | Required browser capability (e.g. Dedicated Worker or WebAssembly on `stateful`) unavailable |
-| `LIFECYCLE_INVALID` | Illegal lifecycle transition (e.g. `start()` after `dispose()`) |
+| `MODULE_CONFLICT` | Incompatible module combination (such as `https` + `sqlite`), duplicate module ID, or reserved API key collision |
+| `MODULE_DEPENDENCY_MISSING` | Required dependency (or `requiresAny` backend such as `sqlite` or `d1` for `protect`) is missing |
+| `MODULE_INIT_FAILED` | Module initialization, lifecycle transition, or application `mount()` failed |
+| `ENV_UNSUPPORTED` | Required browser capability (e.g. Dedicated Worker or WebAssembly on `stateful`) unavailable |
 | `DB_INIT_FAILED` | Schema initialization or migration step failed |
 | `DB_QUERY_FAILED` | SQL syntax error, constraint/FK failure, or blocked read-only/DDL/meta statement |
 | `WORKER_TERMINATED` | Dedicated SQLite Worker crashed, timed out, returned malformed message, or was disposed |
@@ -38,3 +42,16 @@ Runtime errors are instances of `HtmlXLError` (`err.code`, `err.message`, `err.m
 | `FILE_WRITE_FAILED` | Direct file write/close failed, permission denied, or invalid/foreign target file |
 | `DATA_CORRUPTED` | Missing/corrupt embedded DB, `app_id` mismatch, integrity failure, or unsupported future schema |
 | `RECOVERY_REQUIRED` | Writes paused pending user recovery decision, external file modification conflict, or explicit replace confirmation |
+| `D1_NETWORK_DISABLED` | `d1` requested while `network.enabled` is `false` |
+| `D1_INSECURE_ORIGIN` | `d1.endpoint` uses non-HTTPS origin outside localhost or is not allowlisted in `network.allowedOrigins` |
+| `D1_TRANSPORT_MISSING` | No `fetch` or custom `d1` transport available |
+| `D1_TIMEOUT` | Idempotent D1 request timed out |
+| `D1_UNCERTAIN_WRITE` | Mutating D1 `invoke()` or `batch()` timed out after dispatch (remote commit state unknown) |
+| `D1_AUTH_REQUIRED` | Missing required auth token/headers or HTTP 401/403 from Worker |
+| `D1_REMOTE_ERROR` | Worker returned an error payload or non-2xx HTTP status |
+| `PROTECT_CRYPTO_UNAVAILABLE` | Browser Web Crypto (`crypto.subtle`) unavailable (fail-closed) |
+| `PROTECT_LOCKED` | Operation (`db`, `d1`, `encryptData`, etc.) attempted while `HtmlXL.protect` is locked |
+| `PROTECT_INVALID_PASSPHRASE` | Decryption / AES-GCM authentication failed for the entered passphrase |
+| `PROTECT_PASSPHRASE_REQUIRED` | Importing an encrypted `.html` file without providing `{ passphrase }` |
+| `PROTECT_PASSPHRASE_WEAK` | Passphrase shorter than minimum 8 characters |
+| `PROTECT_BUILD_PASSPHRASE_REQUIRED` | `database.seed` configured with `protect` without `HTMLXL_PROTECT_PASSPHRASE` / `protectPassphrase` |

@@ -8,4 +8,10 @@ export {
 } from './environment.js';
 export { ERROR_CODES, HtmlXLError, toHtmlXLError } from './errors.js';
 export { LIFECYCLE_STATUS } from './lifecycle.js';
-export { CORE_RESERVED_API_KEYS, resolveModules } from './modules.js';
+export {
+	CORE_RESERVED_API_KEYS,
+	normalizeModuleId,
+	OFFICIAL_MODULE_SPECS,
+	resolveModules,
+	validateModuleSelection,
+} from './modules.js';

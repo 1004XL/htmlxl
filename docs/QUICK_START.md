@@ -21,6 +21,27 @@ cd my-notes
 npm install
 ```
 
+### Protected Local SQLite App (Client-Side Encryption)
+```bash
+npx htmlxl create my-vault --with sqlite protect
+cd my-vault
+npm install
+```
+
+### Static HTTPS Hosting & Cloudflare D1 (Optional E2EE)
+```bash
+# Static HTTPS site (outputs dist/index.html)
+npx htmlxl create my-site --with https
+
+# Static HTTPS + Cloudflare D1 remote adapter
+npx htmlxl create my-cloud-app --with https d1
+
+# Static HTTPS + Zero-Knowledge E2EE over Cloudflare D1
+npx htmlxl create my-cloud-vault --with https protect d1
+```
+
+> Note: `https` and `sqlite` are mutually exclusive (`MODULE_CONFLICT`) because static hosts cannot overwrite a hosted `.html` file via Self-Save.
+
 For stateful apps, define your SQLite tables in `src/database/schema.sql`. HtmlXL automatically manages internal `__htmlxl_meta` metadata and `PRAGMA user_version`.
 
 ## 2. Develop Locally

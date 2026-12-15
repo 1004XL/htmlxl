@@ -17,7 +17,7 @@ HtmlXL separates build tooling, core lifecycle, optional SQLite persistence, and
 
 ## 2. Core Runtime (`runtime/core/`)
 
-Core has zero imports of optional modules (`sqlite`, `draft`, `checkpoint`, `selfsave`, `filesystem`, `recovery`, `backup`, `migration`, `system-ui`), `sql.js`, `vite`, or `node:*`. Stateless builds ship Core + your application code only.
+Core has zero imports of optional modules (`sqlite`, `draft`, `checkpoint`, `selfsave`, `filesystem`, `recovery`, `backup`, `migration`, `https`, `d1`, `protect`, `system-ui`), `sql.js`, `vite`, or `node:*`. Stateless builds ship Core + your application code only. Core resolves module dependencies (`requires` and `requiresAny`), enforces symmetric conflict checks (such as `https` ↔ `sqlite`), and provides a generic deferred-mount hook used when `protect` starts locked.
 
 ## 3. SQLite Dedicated Worker (`runtime/sqlite/`)
 
@@ -34,3 +34,9 @@ On `stateful` apps, `sql.js` runs strictly inside a Dedicated Web Worker (no Mai
 - **Checkpoint:** Applies deferred staged operations inside a single SQLite transaction, exports a consistent binary snapshot, computes SHA-256, and stores up to 2 valid snapshots in `IndexedDB`.
 - **Self-Save:** Replaces only the `#htmlxl-database` slot inside the immutable initial HTML template (never serializing live DOM) and writes via File System Access API (`save`/`saveAs`) or triggers a browser download (`download`).
 - **Recovery & Concurrency:** Detects lineage divergence, same-revision snapshot conflicts, backup HTML isolation, SHA-256 corruption fallback, Web Locks multi-tab read-only degradation, 1x Worker crash recovery, and sequential SQL schema migrations.
+
+## 5. Optional Hosted & Encryption Modules (`https`, `d1`, `protect`)
+
+- **`https` (`runtime/https/`):** Configures single-file static hosting (`dist/index.html`), `<meta name="referrer">` and escaped SEO/OG tags, runtime protocol inspection (`HtmlXL.https.getInfo()`), and Mixed Content blocking. Mutually exclusive with `sqlite`.
+- **`d1` (`runtime/d1/`):** Action-based RPC adapter (`HtmlXL.d1.invoke` / `batch`) communicating with a user-owned Cloudflare Worker backed by D1, enforcing explicit `network.allowedOrigins`, timeout/uncertain-write semantics (`D1_UNCERTAIN_WRITE`), and blocking Cloudflare REST API token leaks.
+- **`protect` (`runtime/protect/`):** Zero-dependency Web Crypto encryption (`PBKDF2-SHA-256` 600,000 iterations + KEK/DEK wrapping + `AES-256-GCM`, `HXLENC\x01`). With `sqlite`, encrypts all 3 storage layers (embedded HTML DB, IndexedDB checkpoints, browser Drafts) and supports build-time `seed.sql` encryption and DEK rotation. With `d1`, guards requests while locked and provides `encryptData`/`decryptData` for Zero-Knowledge E2EE.

@@ -64,12 +64,50 @@ export const DEFAULT_MESSAGES = Object.freeze({
 		'The SQLite Worker stopped repeatedly. Manual recovery is required.',
 	'recovery.reason.worker-crash-with-uncertain-op':
 		'The SQLite Worker stopped during an uncertain operation.',
+	'recovery.reason.protect-key-epoch-mismatch':
+		'An unsaved browser snapshot encrypted with a different passphrase exists for this document.',
 	'backup.create': 'Download Backup HTML',
 	'backup.importLabel': 'Restore / Import HTML file',
 	'backup.importButton': 'Import as Independent Copy',
 	'backup.created': 'Backup download requested.',
 	'backup.imported': 'Imported as an independent copy. Save the new file.',
 	'backup.noFile': 'Choose an HtmlXL HTML file first.',
+	'protect.gate.unlockTitle': 'Unlock Protected Data',
+	'protect.gate.setupTitle': 'Set Protection Passphrase',
+	'protect.gate.description':
+		'Enter your passphrase to decrypt and open this application.',
+	'protect.gate.setupDescription':
+		'Choose a passphrase (minimum 8 characters) to encrypt your data.',
+	'protect.passphraseLabel': 'Passphrase',
+	'protect.currentPassphraseLabel': 'Current passphrase',
+	'protect.newPassphraseLabel': 'New passphrase (minimum 8 characters)',
+	'protect.confirmPassphraseLabel': 'Confirm passphrase',
+	'protect.acknowledgeIrreversible':
+		'I understand that lost passphrases cannot be recovered.',
+	'protect.unlockButton': 'Unlock',
+	'protect.setupButton': 'Set Passphrase & Open',
+	'protect.working': 'Processing…',
+	'protect.error.tooShort': 'Passphrase must be at least 8 characters.',
+	'protect.error.mismatch': 'Passphrases do not match.',
+	'protect.error.ackRequired':
+		'Confirm that lost passphrases cannot be recovered before continuing.',
+	'protect.error.unavailable': 'Protect module is not active.',
+	'protect.settings.title': 'Protection Settings',
+	'protect.settings.statusEnabled': 'Protection: Enabled',
+	'protect.settings.statusDisabled': 'Protection: Disabled (plaintext)',
+	'protect.settings.lockNow': 'Lock Now',
+	'protect.settings.enableButton': 'Enable Protection',
+	'protect.settings.changeButton': 'Change Passphrase',
+	'protect.settings.disableButton': 'Disable Protection',
+	'protect.settings.autoLockLabel': 'Idle auto-lock (minutes, 0 = off)',
+	'protect.settings.applyAutoLock': 'Apply Auto-Lock',
+	'protect.settings.enabledNotice':
+		'Protection enabled. Save HTML to overwrite any older plaintext file on disk.',
+	'protect.settings.changedNotice':
+		'Passphrase rotated (new encryption key). Save HTML to persist changes.',
+	'protect.settings.disabledNotice':
+		'Protection disabled. Save HTML to store unencrypted.',
+	'protect.settings.autoLockApplied': 'Auto-lock setting updated.',
 	'error.title': 'System Error',
 	'error.dismiss': 'Dismiss',
 });

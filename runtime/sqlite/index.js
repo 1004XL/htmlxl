@@ -21,6 +21,7 @@ export function createSqliteModule({
 
 		async init(context) {
 			let writeInterceptor = null;
+			let accessGuard = null;
 			let terminatedListeners = [];
 
 			const client = createSqliteWorkerClient({
@@ -63,25 +64,56 @@ export function createSqliteModule({
 				}
 			}
 
+			function checkAccess(operation) {
+				if (typeof accessGuard === 'function') {
+					accessGuard(operation);
+				}
+			}
+
 			// Public HtmlXL.db surface (DB04): strictly async all/get/scalar/run/transaction.
 			// Raw worker, raw sql.js Database, and Statement handles are NEVER exposed.
 			const publicApi = {
 				all(sql, params) {
+					try {
+						checkAccess('read');
+					} catch (err) {
+						return Promise.reject(err);
+					}
 					return client.all(sql, params);
 				},
 				get(sql, params) {
+					try {
+						checkAccess('read');
+					} catch (err) {
+						return Promise.reject(err);
+					}
 					return client.get(sql, params);
 				},
 				scalar(sql, params) {
+					try {
+						checkAccess('read');
+					} catch (err) {
+						return Promise.reject(err);
+					}
 					return client.scalar(sql, params);
 				},
 				run(sql, params) {
+					try {
+						checkAccess('write');
+					} catch (err) {
+						return Promise.reject(err);
+					}
 					if (writeInterceptor) {
 						return writeInterceptor.run(sql, params);
 					}
 					return client.run(sql, params);
 				},
 				transaction(operations) {
+					try {
+						checkAccess('write');
+					} catch (err) {
+						return Promise.reject(err);
+					}
 					if (writeInterceptor) {
 						return writeInterceptor.transaction(operations);
 					}
@@ -99,6 +131,9 @@ export function createSqliteModule({
 					},
 					setWriteInterceptor(interceptor) {
 						writeInterceptor = interceptor;
+					},
+					setAccessGuard(fn) {
+						accessGuard = typeof fn === 'function' ? fn : null;
 					},
 					onWorkerTerminated(fn) {
 						terminatedListeners.push(fn);
@@ -122,6 +157,7 @@ export function createSqliteModule({
 				api: publicApi,
 				async dispose() {
 					writeInterceptor = null;
+					accessGuard = null;
 					terminatedListeners = [];
 					await client.dispose();
 				},

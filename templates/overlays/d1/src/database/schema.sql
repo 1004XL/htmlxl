@@ -1,0 +1,3 @@
+-- Define your Cloudflare D1 SQLite tables here as a schema reference
+-- for your Cloudflare Worker / Wrangler migrations (DB11 / D105).
+-- No product tables are pre-created by HtmlXL.

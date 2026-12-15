@@ -1,4 +1,14 @@
+import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
+import initSqlJs from 'sql.js';
+import { ERROR_CODES, HtmlXLError } from '../runtime/core/index.js';
+import {
+	bytesToBase64,
+	createKeySession,
+	DEFAULT_PBKDF2_ITERATIONS,
+	encryptEnvelope,
+	validatePassphrase,
+} from '../runtime/protect/crypto.js';
 import { resolveBuildConfig } from './config/resolve.js';
 import { composeStandaloneHtml } from './composer/compose.js';
 import {
@@ -13,50 +23,185 @@ function toPosixImportPath(absPath) {
 	return absPath.replaceAll('\\', '/');
 }
 
+async function buildEncryptedSeedDatabase(res, options = {}) {
+	const passphrase =
+		options.protectPassphrase ?? process.env.HTMLXL_PROTECT_PASSPHRASE;
+	if (typeof passphrase !== 'string' || passphrase.length === 0) {
+		throw new HtmlXLError(
+			ERROR_CODES.PROTECT_BUILD_PASSPHRASE_REQUIRED,
+			'Building an app with protect.seed requires a build-time passphrase via HTMLXL_PROTECT_PASSPHRASE environment variable (or options.protectPassphrase). Plaintext seed builds are forbidden (PR05).',
+			{ module: 'protect' },
+		);
+	}
+	validatePassphrase(passphrase, { requireMinLength: true });
+
+	const SQL = await initSqlJs();
+	const db = new SQL.Database();
+	try {
+		db.run('PRAGMA foreign_keys = ON;');
+		if (res.schemaSql && res.schemaSql.trim()) {
+			db.run(res.schemaSql);
+		}
+		if (res.seedSql && res.seedSql.trim()) {
+			db.run(res.seedSql);
+		}
+
+		const documentId = `doc-${randomUUID()}`;
+		const lineageId = `lin-${randomUUID()}`;
+		const createdAt = new Date().toISOString();
+		db.run(
+			'CREATE TABLE IF NOT EXISTS __htmlxl_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);',
+		);
+		const metaEntries = [
+			['app_id', res.info.appId],
+			['document_id', documentId],
+			['lineage_id', lineageId],
+			['data_revision', '0'],
+			['applied_through', '0'],
+			['created_at', createdAt],
+		];
+		for (const [k, v] of metaEntries) {
+			db.run(
+				'INSERT OR REPLACE INTO __htmlxl_meta(key, value) VALUES (?, ?);',
+				[k, String(v)],
+			);
+		}
+		db.run(`PRAGMA user_version = ${res.schemaVersion};`);
+
+		const integrity = db.exec('PRAGMA integrity_check;');
+		const integrityVal = integrity[0]?.values?.[0]?.[0];
+		if (integrityVal !== 'ok') {
+			throw new HtmlXLError(
+				ERROR_CODES.DATA_CORRUPTED,
+				`Seeded SQLite database failed integrity_check: ${String(integrityVal)}`,
+				{ module: 'protect' },
+			);
+		}
+		const fkCheck = db.exec('PRAGMA foreign_key_check;');
+		if (fkCheck.length > 0 && fkCheck[0].values.length > 0) {
+			throw new HtmlXLError(
+				ERROR_CODES.DATA_CORRUPTED,
+				'Seeded SQLite database failed foreign_key_check.',
+				{ module: 'protect' },
+			);
+		}
+
+		const plainDbBytes = db.export();
+		const iterations =
+			options.protectIterations ?? DEFAULT_PBKDF2_ITERATIONS;
+		const session = await createKeySession(passphrase, { iterations });
+		const encryptedBytes = await encryptEnvelope(plainDbBytes, session, {
+			appId: res.info.appId,
+			scopeId: documentId,
+			purpose: 'db',
+		});
+
+		return {
+			seedDbBase64: bytesToBase64(encryptedBytes),
+			seedDbEncrypted: true,
+			passphrase,
+			documentId,
+			keyEpoch: session.keyEpoch,
+		};
+	} finally {
+		db.close();
+	}
+}
+
 function generateVirtualAppSource(resolved) {
 	const coreImportPath = toPosixImportPath(resolved.coreEntryPath);
+	const isStateful = resolved.config.profile === 'stateful';
+	const hasHttps = resolved.config.modules.includes('https');
+	const hasD1 = resolved.config.modules.includes('d1');
+	const hasProtect = resolved.config.modules.includes('protect');
 
-	if (resolved.config.profile === 'stateless') {
-		return [
+	const imports = [];
+	const setupLines = [];
+	const moduleVars = [];
+
+	if (isStateful) {
+		imports.push(
+			`import { assertRequiredCapabilities, detectCapabilities, registerGlobalHtmlXL } from ${JSON.stringify(coreImportPath)};`,
+		);
+		const sqliteImportPath = toPosixImportPath(resolved.sqliteEntryPath);
+		const workerImportPath = `${toPosixImportPath(resolved.sqliteWorkerPath)}?worker&inline`;
+		const selfSaveImportPath = toPosixImportPath(
+			resolved.selfSaveEntryPath,
+		);
+		imports.push(
+			`import { createSqliteModule } from ${JSON.stringify(sqliteImportPath)};`,
+			`import SqliteWorker from ${JSON.stringify(workerImportPath)};`,
+			`import { createPersistenceModule } from ${JSON.stringify(selfSaveImportPath)};`,
+		);
+		setupLines.push(
+			`const schemaSql = ${JSON.stringify(resolved.schemaSql)};`,
+			`const schemaVersion = ${JSON.stringify(resolved.schemaVersion)};`,
+			`const outputFilename = ${JSON.stringify(resolved.outputFilename)};`,
+			'const sqliteModule = createSqliteModule({',
+			'	createWorker: () => new SqliteWorker(),',
+			'	schemaSql,',
+			'	schemaVersion,',
+			'	autoInit: false,',
+			'});',
+			'const persistenceModule = createPersistenceModule({',
+			'	schemaSql,',
+			'	schemaVersion,',
+			'	outputFilename,',
+			`	deferOpenForProtect: ${JSON.stringify(hasProtect)},`,
+			'});',
+		);
+		moduleVars.push('sqliteModule', 'persistenceModule');
+	} else {
+		imports.push(
 			`import { registerGlobalHtmlXL } from ${JSON.stringify(coreImportPath)};`,
-			`const config = ${JSON.stringify(resolved.config)};`,
-			'registerGlobalHtmlXL({ config, modules: [] });',
-			'',
-		].join('\n');
+		);
 	}
 
-	const sqliteImportPath = toPosixImportPath(resolved.sqliteEntryPath);
-	const workerImportPath = `${toPosixImportPath(resolved.sqliteWorkerPath)}?worker&inline`;
-	const selfSaveImportPath = toPosixImportPath(resolved.selfSaveEntryPath);
+	if (hasHttps) {
+		const httpsImportPath = toPosixImportPath(resolved.httpsEntryPath);
+		imports.push(
+			`import { createHttpsModule } from ${JSON.stringify(httpsImportPath)};`,
+		);
+		setupLines.push('const httpsModule = createHttpsModule();');
+		moduleVars.push('httpsModule');
+	}
 
-	return [
-		`import { assertRequiredCapabilities, detectCapabilities, registerGlobalHtmlXL } from ${JSON.stringify(coreImportPath)};`,
-		`import { createSqliteModule } from ${JSON.stringify(sqliteImportPath)};`,
-		`import SqliteWorker from ${JSON.stringify(workerImportPath)};`,
-		`import { createPersistenceModule } from ${JSON.stringify(selfSaveImportPath)};`,
+	if (hasD1) {
+		const d1ImportPath = toPosixImportPath(resolved.d1EntryPath);
+		imports.push(
+			`import { createD1Module } from ${JSON.stringify(d1ImportPath)};`,
+		);
+		setupLines.push('const d1Module = createD1Module();');
+		moduleVars.push('d1Module');
+	}
+
+	if (hasProtect) {
+		const protectImportPath = toPosixImportPath(resolved.protectEntryPath);
+		imports.push(
+			`import { createProtectModule } from ${JSON.stringify(protectImportPath)};`,
+		);
+		setupLines.push('const protectModule = createProtectModule();');
+		moduleVars.push('protectModule');
+	}
+
+	const regLines = [
+		...imports,
 		`const config = ${JSON.stringify(resolved.config)};`,
-		`const schemaSql = ${JSON.stringify(resolved.schemaSql)};`,
-		`const schemaVersion = ${JSON.stringify(resolved.schemaVersion)};`,
-		`const outputFilename = ${JSON.stringify(resolved.outputFilename)};`,
-		'const sqliteModule = createSqliteModule({',
-		'	createWorker: () => new SqliteWorker(),',
-		'	schemaSql,',
-		'	schemaVersion,',
-		'	autoInit: false,',
-		'});',
-		'const persistenceModule = createPersistenceModule({',
-		'	schemaSql,',
-		'	schemaVersion,',
-		'	outputFilename,',
-		'});',
+		...setupLines,
 		'registerGlobalHtmlXL({',
 		'	config,',
-		'	modules: [sqliteModule, persistenceModule],',
-		'	detectEnv: detectCapabilities,',
-		'	assertEnv: assertRequiredCapabilities,',
+		`	modules: [${moduleVars.join(', ')}],`,
+		...(isStateful
+			? [
+					'	detectEnv: detectCapabilities,',
+					'	assertEnv: assertRequiredCapabilities,',
+				]
+			: []),
 		'});',
 		'',
-	].join('\n');
+	];
+
+	return regLines.join('\n');
 }
 
 export function htmlxl(rawConfig, options = {}) {
@@ -162,7 +307,7 @@ export function htmlxl(rawConfig, options = {}) {
 		name: 'htmlxl:compose',
 		enforce: 'post',
 
-		generateBundle(_outputOptions, bundle) {
+		async generateBundle(_outputOptions, bundle) {
 			const res = ensureResolved(process.cwd());
 			const htmlAssets = [];
 			const jsChunks = [];
@@ -197,6 +342,16 @@ export function htmlxl(rawConfig, options = {}) {
 			const jsCode = jsChunks[0].code;
 			const cssCode = cssAssets.map((a) => String(a.source)).join('\n');
 
+			let seedDbBase64 = '';
+			let seedDbEncrypted = false;
+			let buildPassphrase = null;
+			if (res.config.modules.includes('protect') && res.seedSql) {
+				const seeded = await buildEncryptedSeedDatabase(res, options);
+				seedDbBase64 = seeded.seedDbBase64;
+				seedDbEncrypted = seeded.seedDbEncrypted;
+				buildPassphrase = seeded.passphrase;
+			}
+
 			const standaloneHtml = composeStandaloneHtml({
 				sourceHtml,
 				jsCode,
@@ -204,12 +359,16 @@ export function htmlxl(rawConfig, options = {}) {
 				manifest: res.manifest,
 				config: res.config,
 				licenseNotice: res.licenseNotice ?? null,
+				seedDbBase64,
+				seedDbEncrypted,
 			});
 
 			const validation = validateArtifactHtml(standaloneHtml, {
 				profile: res.info.profile,
 				appId: res.info.appId,
 				networkEnabled: res.config.network.enabled,
+				forbiddenPassphrase: buildPassphrase,
+				forbiddenSeedText: res.seedSql,
 			});
 
 			if (!validation.ok) {

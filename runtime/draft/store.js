@@ -223,6 +223,10 @@ export function createBrowserStorageBackend(env = globalThis) {
 			}
 			await runIdbWrite(idb, STORE_CHECKPOINTS, key, record);
 		},
+		async removeCheckpointsIDB(key) {
+			if (!idb) return;
+			await runIdbDelete(idb, STORE_CHECKPOINTS, key);
+		},
 	};
 }
 
@@ -230,6 +234,7 @@ export function createPersistenceStore({
 	appId,
 	documentId,
 	backend = createBrowserStorageBackend(),
+	cryptoCodec = null,
 } = {}) {
 	const draftKey = makeDraftKey(appId, documentId);
 	const checkpointKey = makeCheckpointKey(appId, documentId);
@@ -237,6 +242,7 @@ export function createPersistenceStore({
 	let lsAvailable = true;
 	let idbAvailable = true;
 	let draftMedium = 'localStorage'; // 'localStorage' | 'indexedDB' | 'none'
+	let activeCryptoCodec = cryptoCodec;
 
 	function getStorageMode() {
 		if (lsAvailable && idbAvailable) return 'normal';
@@ -245,9 +251,13 @@ export function createPersistenceStore({
 	}
 
 	async function saveDraft(journal) {
+		const payload =
+			activeCryptoCodec && activeCryptoCodec.isActive()
+				? await activeCryptoCodec.encryptDraft(journal)
+				: journal;
 		if (draftMedium === 'localStorage' && lsAvailable) {
 			try {
-				await backend.writeDraftLS(draftKey, journal);
+				await backend.writeDraftLS(draftKey, payload);
 				return {
 					medium: 'localStorage',
 					storageMode: getStorageMode(),
@@ -260,7 +270,7 @@ export function createPersistenceStore({
 				}
 				// ST07: Attempt one-way fallback to IndexedDB draft; only clear LS after IDB confirms write
 				try {
-					await backend.writeDraftIDB(draftKey, journal);
+					await backend.writeDraftIDB(draftKey, payload);
 					draftMedium = 'indexedDB';
 					try {
 						await backend.removeDraftLS(draftKey);
@@ -286,7 +296,7 @@ export function createPersistenceStore({
 
 		if (draftMedium === 'indexedDB' && idbAvailable) {
 			try {
-				await backend.writeDraftIDB(draftKey, journal);
+				await backend.writeDraftIDB(draftKey, payload);
 				return { medium: 'indexedDB', storageMode: getStorageMode() };
 			} catch (idbErr) {
 				idbAvailable = false;
@@ -324,6 +334,23 @@ export function createPersistenceStore({
 		} else if (!lsAvailable && !idbAvailable) {
 			draftMedium = 'none';
 		}
+		if (activeCryptoCodec && activeCryptoCodec.isActive()) {
+			if (lsJournal?.encrypted) {
+				try {
+					lsJournal = await activeCryptoCodec.decryptDraft(lsJournal);
+				} catch {
+					lsJournal = null;
+				}
+			}
+			if (idbJournal?.encrypted) {
+				try {
+					idbJournal =
+						await activeCryptoCodec.decryptDraft(idbJournal);
+				} catch {
+					idbJournal = null;
+				}
+			}
+		}
 		return { lsJournal, idbJournal };
 	}
 
@@ -356,6 +383,10 @@ export function createPersistenceStore({
 				{ module: 'checkpoint' },
 			);
 		}
+		const storedSnapshot =
+			activeCryptoCodec && activeCryptoCodec.isActive()
+				? await activeCryptoCodec.encryptSnapshot(snapshot)
+				: snapshot;
 		let existing = null;
 		try {
 			existing = await backend.readCheckpointsIDB(checkpointKey);
@@ -367,7 +398,10 @@ export function createPersistenceStore({
 			? [...existing.snapshots]
 			: [];
 		// RC07: Keep latest + previous valid snapshot (max 2); write new list atomically before replacing
-		const nextSnapshots = [snapshot, ...history].slice(0, MAX_SNAPSHOTS);
+		const nextSnapshots = [storedSnapshot, ...history].slice(
+			0,
+			MAX_SNAPSHOTS,
+		);
 		const record = {
 			formatVersion: 1,
 			appId,
@@ -389,7 +423,7 @@ export function createPersistenceStore({
 		}
 	}
 
-	async function loadSnapshots() {
+	async function loadRawSnapshots() {
 		try {
 			const record = await backend.readCheckpointsIDB(checkpointKey);
 			return Array.isArray(record?.snapshots) ? record.snapshots : [];
@@ -398,9 +432,44 @@ export function createPersistenceStore({
 		}
 	}
 
+	async function loadSnapshots() {
+		const rawList = await loadRawSnapshots();
+		if (!(activeCryptoCodec && activeCryptoCodec.isActive())) {
+			return rawList.filter((s) => !s?.encrypted);
+		}
+		const decrypted = [];
+		for (const item of rawList) {
+			if (!item?.encrypted) continue;
+			try {
+				const plain = await activeCryptoCodec.decryptSnapshot(item);
+				if (plain) decrypted.push(plain);
+			} catch {
+				// Different keyEpoch or tampered snapshot; skipped from matching list
+			}
+		}
+		return decrypted;
+	}
+
+	async function clearSnapshots() {
+		if (typeof backend.removeCheckpointsIDB === 'function') {
+			await backend.removeCheckpointsIDB(checkpointKey);
+		} else {
+			await backend.writeCheckpointsIDB(checkpointKey, {
+				formatVersion: 1,
+				appId,
+				documentId,
+				updatedAt: new Date().toISOString(),
+				snapshots: [],
+			});
+		}
+	}
+
 	return {
 		draftKey,
 		checkpointKey,
+		setCryptoCodec(codec) {
+			activeCryptoCodec = codec ?? null;
+		},
 		getStorageMode,
 		getCapabilities() {
 			return {
@@ -414,5 +483,7 @@ export function createPersistenceStore({
 		clearDraft,
 		saveSnapshot,
 		loadSnapshots,
+		loadRawSnapshots,
+		clearSnapshots,
 	};
 }

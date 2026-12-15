@@ -81,8 +81,6 @@ test('W09 CLI --help, --version, and parser/selection error guards produce zero 
 		for (const args of [
 			['create', 'p1', '--with', 'sqlite', 'document'],
 			['create', 'p2', '--with', 'router'],
-			['create', 'p3', '--with', 'D1'],
-			['create', 'p4', '--with', 'd1'],
 			['create', 'p5', '--with', 'encryption'],
 			['create', 'p6', '--with', 'unknown-mod'],
 		]) {
@@ -246,15 +244,30 @@ test('W09 npm pack excludes internal directions/spikes/tests/AGENTS, and unpacke
 		assert.ok(entryPaths.includes('cli/index.js'));
 		assert.ok(entryPaths.includes('vite/index.js'));
 		assert.ok(entryPaths.includes('runtime/core/index.js'));
+		assert.ok(entryPaths.includes('runtime/https/index.js'));
+		assert.ok(entryPaths.includes('runtime/d1/index.js'));
+		assert.ok(entryPaths.includes('runtime/protect/index.js'));
+		assert.ok(entryPaths.includes('runtime/protect/crypto.js'));
 		assert.ok(entryPaths.includes('runtime/system-ui/index.js'));
+		assert.ok(entryPaths.includes('runtime/system-ui/protect-gate.js'));
+		assert.ok(entryPaths.includes('runtime/system-ui/protect-settings.js'));
 		assert.ok(entryPaths.includes('runtime/system-ui/basic.css'));
 		assert.ok(entryPaths.includes('templates/base/_gitignore'));
+		assert.ok(entryPaths.includes('templates/overlays/https/htmlxl.config.js'));
+		assert.ok(entryPaths.includes('templates/overlays/d1/src/d1/transport.js'));
 		assert.ok(entryPaths.includes('LICENSE'));
 		assert.ok(entryPaths.includes('README.md'));
 		assert.ok(entryPaths.includes('README_KR.md'));
 		assert.ok(entryPaths.includes('CHANGELOG.md'));
 		assert.ok(entryPaths.includes('llms.txt'));
 		assert.ok(entryPaths.includes('docs/AGENTS.md'));
+		assert.ok(entryPaths.includes('docs/api/https.md'));
+		assert.ok(entryPaths.includes('docs/api/d1.md'));
+		assert.ok(entryPaths.includes('docs/api/protect.md'));
+		assert.ok(entryPaths.includes('docs/recipes/protected-vault.md'));
+		assert.ok(
+			entryPaths.includes('docs/recipes/static-https-d1-worker.md'),
+		);
 
 		// 2. Extract packed tarball into clean workDir/node_modules/htmlxl alongside workspace deps
 		const tgzPath = join(packDir, packInfo[0].filename);

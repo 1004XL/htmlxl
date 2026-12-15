@@ -11,13 +11,18 @@
 - [Configuration](docs/CONFIGURATION.md): `htmlxl.config.js`, Vite plugin options, and runtime manifest.
 - [Limitations & Security](docs/LIMITATIONS.md): Platform tiers, `file://` storage boundaries, CSP limits, and data safety scope.
 
-## Public API Reference (Implemented MVP Only)
+## Public API Reference (Implemented Only)
 - [Core Runtime API](docs/api/core.md): `globalThis.HtmlXL`, `start()`, `dispose()`, `info`, `config`, `status`, `capabilities`, `hasModule()`.
 - [SQLite Database API](docs/api/sqlite.md): `HtmlXL.db.all()`, `get()`, `scalar()`, `run()`, `transaction()`, types, and SQL safety guards.
 - [Storage, Self-Save, Recovery & Backup API](docs/api/storage.md): `HtmlXL.storage.stage()`, `checkpoint()`, `save()`, `saveAs()`, `download()`, `backup()`, `import()`, `restore()`, `getStatus()`, `getRecoveryInfo()`, `recover()`, `configure()`.
-- [Headless System UI API](docs/api/system-ui.md): `htmlxl/system-ui` mount helpers, `data-hxl-*` CSS contract, `options.messages`, and `htmlxl/system-ui/basic.css`.
+- [HTTPS Static Hosting API](docs/api/https.md): `HtmlXL.https.getInfo()`, `https` config, `dist/index.html`, Mixed Content validation, and optional host HTTP security headers.
+- [Cloudflare D1 Adapter API](docs/api/d1.md): `HtmlXL.d1.configure()`, `invoke()`, `batch()`, `getStatus()`, action RPC rules, and `D1_UNCERTAIN_WRITE` handling.
+- [Client-Side Encryption API (`protect`)](docs/api/protect.md): `HtmlXL.protect` (`setup`, `unlock`, `unlockWithKeyBundle`, `lock`, `changePassphrase`, `enable`, `disable`, `exportKeyBundle`, `encryptData`, `decryptData`, `configure`), `HXLENC\x01`, `seed.sql` encryption, and `sqlite`/`d1` integration.
+- [Headless System UI API](docs/api/system-ui.md): `htmlxl/system-ui` mount helpers (including `mountProtectGate`, `mountProtectSettings`), `data-hxl-*` CSS contract, `options.messages`, and `htmlxl/system-ui/basic.css`.
 - [Events & Error Codes](docs/api/events-errors.md): `HtmlXL.events` event payloads and `HtmlXLError` / `ERROR_CODES`.
 
 ## Recipes & Examples
 - [Offline Calculator Recipe](docs/recipes/offline-calculator.md): Stateless single-HTML application (`examples/calculator/`).
 - [Stateful Notes Recipe](docs/recipes/stateful-notes.md): SQLite Worker + Draft/Checkpoint + Self-Save application (`examples/notes/`).
+- [Protected Vault Recipe](docs/recipes/protected-vault.md): Encrypted local SQLite vault (`--with sqlite protect`) with `seed.sql` and `mountProtectGate`.
+- [Static HTTPS + Cloudflare D1 Worker Recipe](docs/recipes/static-https-d1-worker.md): Hosted `dist/index.html` with Cloudflare Worker + D1 and optional Zero-Knowledge E2EE (`--with https protect d1`).

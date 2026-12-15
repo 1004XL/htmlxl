@@ -52,6 +52,8 @@ export function createCoreRuntime(options = {}) {
 	let disposeRequestedDuringInit = false;
 	let initAbortCleanupErrors = [];
 	let mountCleanup = null;
+	let mountExecuted = false;
+	let deferredMountFn = null;
 
 	const initializedModules = [];
 	const moduleApisById = new Map();
@@ -141,12 +143,17 @@ export function createCoreRuntime(options = {}) {
 			capabilities = detectEnv(config.profile, env);
 			assertEnv(config.profile, capabilities);
 
+			let deferredMountReceiver = null;
+
 			for (const mod of resolvedModules) {
 				if (disposeRequestedDuringInit) {
 					break;
 				}
 
-				const allowedDeps = new Set(mod.requires);
+				const allowedDeps = new Set([
+					...mod.requires,
+					...mod.requiresAny,
+				]);
 				const context = Object.freeze({
 					info,
 					config,
@@ -189,6 +196,13 @@ export function createCoreRuntime(options = {}) {
 					);
 				}
 
+				if (
+					result?.deferMount === true &&
+					typeof result?.setMountRunner === 'function'
+				) {
+					deferredMountReceiver = result.setMountRunner;
+				}
+
 				initializedModules.push({
 					id: mod.id,
 					apiKey: mod.apiKey,
@@ -203,20 +217,55 @@ export function createCoreRuntime(options = {}) {
 				}
 			}
 
-			if (!disposeRequestedDuringInit && typeof mount === 'function') {
+			async function executeMountOnce() {
+				if (
+					mountExecuted ||
+					disposeRequestedDuringInit ||
+					status === LIFECYCLE_STATUS.DISPOSING ||
+					status === LIFECYCLE_STATUS.DISPOSED ||
+					typeof deferredMountFn !== 'function'
+				) {
+					return;
+				}
+				mountExecuted = true;
 				let cleanup;
 				try {
-					cleanup = await mount(runtime);
+					cleanup = await deferredMountFn(runtime);
 				} catch (err) {
-					throw toHtmlXLError(
+					const wrapped = toHtmlXLError(
 						err,
 						ERROR_CODES.MODULE_INIT_FAILED,
 						'Application mount failed during HtmlXL.start()',
 						'app',
 					);
+					emitError(wrapped);
+					throw wrapped;
 				}
 				if (typeof cleanup === 'function') {
 					mountCleanup = cleanup;
+				}
+			}
+
+			if (!disposeRequestedDuringInit && typeof mount === 'function') {
+				deferredMountFn = mount;
+				if (deferredMountReceiver) {
+					deferredMountReceiver(executeMountOnce);
+				} else {
+					let cleanup;
+					try {
+						mountExecuted = true;
+						cleanup = await mount(runtime);
+					} catch (err) {
+						throw toHtmlXLError(
+							err,
+							ERROR_CODES.MODULE_INIT_FAILED,
+							'Application mount failed during HtmlXL.start()',
+							'app',
+						);
+					}
+					if (typeof cleanup === 'function') {
+						mountCleanup = cleanup;
+					}
 				}
 			}
 

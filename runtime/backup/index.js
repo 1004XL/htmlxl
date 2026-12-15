@@ -93,7 +93,25 @@ export function createBackupController({
 			);
 		}
 
-		const importedBytes = base64ToBytes(extracted.base64);
+		let importedBytes = base64ToBytes(extracted.base64);
+		if (extracted.isEncrypted) {
+			if (!options.passphrase) {
+				throw new HtmlXLError(
+					ERROR_CODES.PROTECT_PASSPHRASE_REQUIRED,
+					'Imported HTML database is encrypted. Pass { passphrase } to storage.import() (PR07).',
+					{ module: 'protect' },
+				);
+			}
+			const decryptFn = storageInternal.getProtectDecryptExternal?.();
+			if (typeof decryptFn !== 'function') {
+				throw new HtmlXLError(
+					ERROR_CODES.PROTECT_CRYPTO_UNAVAILABLE,
+					'Encrypted HTML import requires the protect module.',
+					{ module: 'protect' },
+				);
+			}
+			importedBytes = await decryptFn(importedBytes, options.passphrase);
+		}
 		assertSqliteHeader(importedBytes);
 
 		// Preserve current active DB snapshot in IDB BEFORE replacing Worker DB!

@@ -7,7 +7,7 @@
 
 An opinionated, modular, agent-first framework for building self-contained standalone HTML applications with optional portable SQLite persistence — by **1004XL**.
 
-> **Release (`v0.1.1`):** Current public MVP release of `htmlxl`. Primary verification covers Windows Desktop Chrome and Edge (`file://`, offline); see [Supported Platforms & Limitations](docs/LIMITATIONS.md) for current platform tiers and storage boundaries.
+> **Release (`v0.2.0`):** Adds optional `https` static hosting, `d1` Cloudflare Worker adapter, and `protect` Web Crypto encryption modules (`--with sqlite protect`, `--with https`, `--with https d1`, `--with https protect d1`) alongside `mountProtectGate` / `mountProtectSettings` Headless System UI. Primary verification covers Windows Desktop Chrome and Edge (`file://` offline + local HTTP); see [Supported Platforms & Limitations](docs/LIMITATIONS.md) for current platform tiers and security boundaries.
 
 ---
 
@@ -24,6 +24,7 @@ An opinionated, modular, agent-first framework for building self-contained stand
   - [SQLite Database (`HtmlXL.db`)](#sqlite-database-htmlxldb)
   - [Persistence, Self-Save, Backup & Recovery (`HtmlXL.storage`)](#persistence-self-save-backup--recovery-htmlxlstorage)
   - [Schema Migrations (`src/database/migrations/`)](#schema-migrations-srcdatabasemigrations)
+  - [Optional Modules: `https`, `d1` & `protect`](#optional-modules-https-d1--protect)
 - [Headless System UI (`htmlxl/system-ui`)](#headless-system-ui-htmlxlsystem-ui)
 - [Save Status Honesty](#save-status-honesty)
 - [Offline `file://` Verification](#offline-file-verification)
@@ -62,6 +63,12 @@ npx htmlxl create my-calculator
 # 1b. Or create a Stateful application with embedded SQLite Worker
 npx htmlxl create my-notes --with sqlite
 
+# 1c. Or create an encrypted offline SQLite app (Web Crypto PBKDF2 + AES-256-GCM)
+npx htmlxl create my-vault --with sqlite protect
+
+# 1d. Or create a static HTTPS app with Cloudflare D1 + Zero-Knowledge E2EE
+npx htmlxl create my-cloud-vault --with https protect d1
+
 cd my-notes
 npm install
 npm run dev       # Start localhost Vite dev server (127.0.0.1)
@@ -84,9 +91,13 @@ npx htmlxl --version
 
 ### Options & Rules
 - `[name]`: Project folder name (must appear **before** any `--` flags). If omitted in an interactive terminal, the CLI prompts for a name; in non-interactive environments it exits non-zero. Existing non-empty directories are never overwritten.
-- `--with <module ...>`: Space-separated official modules (stopping at the next `--` flag, automatically deduplicated).
-  - Implemented in `v0.1.1`: `sqlite` (selects `profile: 'stateful'` and scaffolds `src/database/schema.sql` + `src/database/migrations/`).
-  - Post-MVP modules (`document`, `router`, `d1`, `encryption`) are **not** included in `v0.1.1` and fail explicitly with a non-zero exit code if requested (requesting `document` without `sqlite` also prints explicit dependency guidance).
+- `--with <module ...>`: Space-separated official modules (stopping at the next `--` flag, automatically deduplicated; `D1` is normalized to `d1`).
+  - Implemented in `v0.2.0`:
+    - `sqlite`: Selects `profile: 'stateful'` and scaffolds `src/database/schema.sql` + `src/database/migrations/` (Dedicated Worker SQLite + Self-Save).
+    - `https`: Configures single-file static hosting (`dist/index.html`), referrer/SEO metadata, `HtmlXL.https`, and Mixed Content blocking. **Mutually exclusive with `sqlite`** (`MODULE_CONFLICT`).
+    - `d1`: Cloudflare Worker RPC adapter (`HtmlXL.d1`) over allowlisted HTTPS origins (zero API token embedding).
+    - `protect`: Client-side Web Crypto encryption (`HtmlXL.protect`, `PBKDF2-SHA-256` 600k + KEK/DEK + `AES-256-GCM`). **Requires `sqlite` or `d1`** (`MODULE_DEPENDENCY_MISSING`).
+  - Unimplemented post-MVP modules (`document`, `router`) fail explicitly with a non-zero exit code if requested (requesting `document` without `sqlite` also prints explicit dependency guidance).
 - `--template <name>`: Starter boilerplate selector (default: `base`).
 - `validate [target]`: Validates a `dist` directory (default `dist`) or a specific `.html` artifact for single-file invariants, `#htmlxl-manifest`, `#htmlxl-database`, `#htmlxl-licenses`, CSP script/style hashes, and forbidden external requests/assets.
 
@@ -183,8 +194,8 @@ Key Core API members:
 - `HtmlXL.config` — Normalized, frozen configuration
 - `HtmlXL.status` — `'IDLE' | 'INITIALIZING' | 'RUNNING' | 'DISPOSING' | 'DISPOSED' | 'ERROR'`
 - `HtmlXL.capabilities` — Detected browser capabilities for the configured profile
-- `HtmlXL.hasModule(id)` — Checks `'sqlite'` or `'storage'`
-- `HtmlXL.events` — Standard `EventTarget` emitting `app:ready`, `app:error`, `app:dispose`, and `storage:*` events
+- `HtmlXL.hasModule(id)` — Checks `'sqlite'`, `'storage'`, `'https'`, `'d1'`, or `'protect'`
+- `HtmlXL.events` — Standard `EventTarget` emitting `app:*`, `storage:*`, `d1:*`, and `protect:*` events
 - `await HtmlXL.start({ mount })` / `await HtmlXL.dispose()` — Safe lifecycle with automatic reverse rollback if initialization or `mount()` fails
 
 ### SQLite Database (`HtmlXL.db`)
@@ -262,6 +273,12 @@ Keep `src/database/schema.sql` matching your latest schema for brand-new documen
 - On opening an older embedded HTML document (`PRAGMA user_version < schemaVersion`), HtmlXL preserves a pre-migration snapshot in `IndexedDB` and applies each step atomically inside `BEGIN IMMEDIATE ... COMMIT` with integrity and foreign-key verification.
 - Opening a document from a newer future schema (`user_version > schemaVersion`) or with a missing migration step pauses writes (`schema-migration-blocked`) without auto-downgrading or losing data.
 
+### Optional Modules: `https`, `d1` & `protect`
+
+- **Static HTTPS Hosting (`--with https`):** Emits `dist/index.html`, adds `<meta name="referrer">` and escaped SEO/OG metadata, exposes `HtmlXL.https.getInfo()`, and blocks Mixed Content (`http://`) at build/validate time. Mutually exclusive with `sqlite`. See [`docs/api/https.md`](docs/api/https.md).
+- **Cloudflare D1 Adapter (`--with https d1` or `--with d1`):** Connects via named RPC actions (`HtmlXL.d1.invoke()`, `batch()`) to a user-owned Cloudflare Worker backed by D1, enforcing `network.allowedOrigins`, explicit `D1_UNCERTAIN_WRITE` timeout handling, and zero Cloudflare REST API token leaks. See [`docs/api/d1.md`](docs/api/d1.md).
+- **Client-Side Encryption (`--with sqlite protect` or `--with https protect d1`):** Zero-dependency Web Crypto (`PBKDF2-SHA-256` 600,000 iterations + KEK/DEK wrapping + `AES-256-GCM`, `HXLENC\x01`). Encrypts all 3 local SQLite layers (embedded HTML DB, IndexedDB checkpoints, browser Drafts) plus optional build-time `database.seed` (`seed.sql` via `HTMLXL_PROTECT_PASSPHRASE`), rotates DEKs on `changePassphrase()`, and provides `encryptData()` / `decryptData()` for Zero-Knowledge E2EE over D1. See [`docs/api/protect.md`](docs/api/protect.md).
+
 ---
 
 ## Headless System UI (`htmlxl/system-ui`)
@@ -273,6 +290,8 @@ import 'virtual:htmlxl/app';
 import 'htmlxl/system-ui/basic.css'; // Optional scoped styling (:where selectors, no global resets)
 import {
 	mountBackupControls,
+	mountProtectGate,
+	mountProtectSettings,
 	mountRecoveryControls,
 	mountSaveControls,
 	mountSaveStatus,
@@ -280,7 +299,8 @@ import {
 	mountSystemError,
 } from 'htmlxl/system-ui';
 
-// Mount recovery & error UI BEFORE HtmlXL.start() so startup conflicts never deadlock
+// Mount protect gate, recovery & error UI BEFORE HtmlXL.start() so startup locks/conflicts never deadlock
+mountProtectGate(document.getElementById('protect-gate-host')); // When using --with protect
 mountRecoveryControls(document.getElementById('recovery-host'));
 mountSystemError(document.getElementById('error-host'));
 
@@ -290,6 +310,7 @@ await HtmlXL.start({
 		mountSaveStatus(document.getElementById('save-status'));
 		mountStorageSettings(document.getElementById('storage-settings'));
 		mountBackupControls(document.getElementById('backup-controls'));
+		mountProtectSettings(document.getElementById('protect-settings')); // When using --with protect
 	},
 });
 ```
@@ -335,6 +356,9 @@ HtmlXL strictly separates in-browser durability from physical file writes on dis
 | `htmlxl/sqlite` | Dedicated Worker SQLite runtime module (`runtime/sqlite`) |
 | `htmlxl/persistence` | Persistence, Self-Save, Recovery, Backup & Migration module (`runtime/selfsave`) |
 | `htmlxl/filesystem` | File System Access writer & target validation (`runtime/filesystem`) |
+| `htmlxl/https` | Static HTTPS hosting runtime module (`runtime/https`) |
+| `htmlxl/d1` | Cloudflare Worker D1 RPC adapter module (`runtime/d1`) |
+| `htmlxl/protect` | Zero-dependency Web Crypto encryption module (`runtime/protect`) |
 
 *(Note: Application entrypoints normally import `'virtual:htmlxl/app'` provided by `htmlxl/vite` rather than assembling runtime modules manually.)*
 
@@ -349,16 +373,16 @@ HtmlXL strictly separates in-browser durability from physical file writes on dis
 
 ## Supported Platforms & Limitations
 
-| Tier | Environment | Status in `v0.1.1` |
+| Tier | Environment | Status in `v0.2.0` |
 |---|---|---|
-| Primary | Windows 11 Desktop — Google Chrome (`158`), Microsoft Edge (`159`) via offline `file://` | Verified in automated headless CDP tests; interactive OS `showSaveFilePicker` dialog click requires manual confirmation |
-| Secondary | macOS / Linux Desktop (Chrome, Edge, Firefox, Safari), Android (Chrome, Samsung Internet) | Not verified in `v0.1.0` |
+| Primary | Windows 11 Desktop — Google Chrome (`159`), Microsoft Edge (`159`) via offline `file://` & local HTTP | Verified in automated headless CDP tests (`stateless`, `sqlite`, `https`, `sqlite + protect`, `https + protect + d1`); interactive OS `showSaveFilePicker` dialog click requires manual confirmation |
+| Secondary | macOS / Linux Desktop (Chrome, Edge, Firefox, Safari), Android (Chrome, Samsung Internet) | Not verified in `v0.2.0` |
 | Best Effort | iOS / iPadOS Safari and other modern browsers | Not verified; download fallback only where FSA is unavailable |
 | Unsupported | In-app WebViews, IE / legacy browsers without ESM, Dedicated Worker, or WebAssembly | Not supported |
 
 Important boundaries (see [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md)):
 - Chrome/Edge treat all `file://` URLs as a single shared origin for `localStorage` and `IndexedDB`; HtmlXL isolates data via `htmlxl:{appId}:{documentId}:...` keys and lineage metadata.
-- Local Drafts, IndexedDB snapshots, and embedded HTML SQLite binaries are **plaintext** in `v0.1.1` (do not embed secrets or API tokens).
+- Without `--with protect`, local Drafts, IndexedDB snapshots, and embedded HTML SQLite binaries are **plaintext**. Enable `--with sqlite protect` (or `--with https protect d1`) for client-side Web Crypto encryption; forgotten passphrases cannot be recovered.
 - Under sudden hard process kills, completed `IndexedDB` transactions are significantly more durable than lazily-flushed `localStorage`.
 
 ---
@@ -373,8 +397,8 @@ Important boundaries (see [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md)):
 - [`docs/PROJECT_STRUCTURE.md`](docs/PROJECT_STRUCTURE.md) — Application directory layout
 - [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) — Complete `htmlxl.config.js` reference
 - [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md) — Platform limits, `file://` realities, and security scope
-- API Docs: [`core`](docs/api/core.md) · [`sqlite`](docs/api/sqlite.md) · [`storage`](docs/api/storage.md) · [`system-ui`](docs/api/system-ui.md) · [`events-errors`](docs/api/events-errors.md)
-- Recipes: [`offline-calculator`](docs/recipes/offline-calculator.md) · [`stateful-notes`](docs/recipes/stateful-notes.md)
+- API Docs: [`core`](docs/api/core.md) · [`sqlite`](docs/api/sqlite.md) · [`storage`](docs/api/storage.md) · [`https`](docs/api/https.md) · [`d1`](docs/api/d1.md) · [`protect`](docs/api/protect.md) · [`system-ui`](docs/api/system-ui.md) · [`events-errors`](docs/api/events-errors.md)
+- Recipes: [`offline-calculator`](docs/recipes/offline-calculator.md) · [`stateful-notes`](docs/recipes/stateful-notes.md) · [`protected-vault`](docs/recipes/protected-vault.md) · [`static-https-d1-worker`](docs/recipes/static-https-d1-worker.md)
 - Release History: [`CHANGELOG.md`](CHANGELOG.md)
 
 ---
