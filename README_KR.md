@@ -29,6 +29,7 @@
   - [클라이언트 암호화 (`HtmlXL.protect`)](#클라이언트-암호화-htmlxlprotect)
 - [Headless System UI (`htmlxl/system-ui`)](#headless-system-ui-htmlxlsystem-ui)
 - [저장 상태의 정확한 구분 (Save Status Honesty)](#저장-상태의-정확한-구분-save-status-honesty)
+- [보안 모델 (Security Model)](#보안-모델-security-model)
 - [오프라인 `file://` 실행 검증](#오프라인-file-실행-검증)
 - [패키지 공개 경로 (Subpath Exports)](#패키지-공개-경로-subpath-exports)
 - [참조 쇼케이스 예제](#참조-쇼케이스-예제)
@@ -174,7 +175,6 @@ export default {
 		// stateful('sqlite') 전용 (stateless에서 설정 시 오류)
 		schema: './src/database/schema.sql',
 		migrations: './src/database/migrations',
-		// seed: './src/database/seed.sql', // 선택: 'protect' 활성 시 빌드에서 실행 후 암호화 내장
 		// schemaVersion: 1, // 생략 시 migrations 최고 toVersion 또는 1 자동 추론
 	},
 	persistence: {
@@ -184,18 +184,16 @@ export default {
 		autoSaveFile: false, // 선택: 체크포인트 시 활성 파일 핸들 자동 쓰기 (기본값 OFF)
 	},
 	// https: { // 'https' 모듈 선택 시 ('sqlite'와 동시 사용 금지)
-	// 	referrer: 'no-referrer',
+	// 	referrer: 'strict-origin-when-cross-origin', // 기본값 (또는 'no-referrer')
 	// 	meta: { description: '단일 파일 HTTPS 웹 앱', canonical: 'https://example.com/' },
 	// },
 	// d1: { // 'd1' 모듈 선택 시 (network.enabled: true 및 allowedOrigins 필수)
-	// 	endpoint: 'https://api.example.workers.dev/d1',
 	// 	timeoutMs: 15000,
-	// 	auth: 'bearer', // 'none' | 'cookie' | 'bearer' | 'custom'
 	// },
 	// protect: { // 'protect' 모듈 선택 시 ('sqlite' 또는 'd1' 필수)
 	// 	mode: 'optional', // 'optional' (기본값) | 'required'
 	// 	autoLockMinutes: 0, // 기본값 0(꺼짐); 양수 지정 시 유휴 자동 잠금 활성
-	// 	kdf: 'pbkdf2', // PBKDF2-SHA-256 (600,000회)
+	// 	seed: './src/database/seed.sql', // 선택 (sqlite + protect): 빌드 시 실행 후 암호화 내장
 	// },
 	network: {
 		enabled: false, // 기본 오프라인: CSP connect-src 'none' 강제
@@ -229,7 +227,7 @@ await HtmlXL.start({
 주요 Core API:
 - `HtmlXL.info` — `{ appId, appName, appVersion, frameworkVersion, formatVersion, profile }` (동결 객체)
 - `HtmlXL.config` — 정규화된 설정 객체
-- `HtmlXL.status` — `'IDLE' | 'INITIALIZING' | 'RUNNING' | 'DISPOSING' | 'DISPOSED' | 'ERROR'`
+- `HtmlXL.status` — `'CREATED' | 'INITIALIZING' | 'RUNNING' | 'DISPOSING' | 'DISPOSED' | 'FAILED'`
 - `HtmlXL.capabilities` — 현재 프로파일에 필요한 브라우저 API 탐지 결과
 - `HtmlXL.hasModule(id)` — `'sqlite'`, `'storage'`, `'https'`, `'d1'`, `'protect'` 활성화 여부 확인
 - `HtmlXL.events` — 표준 `EventTarget` (`app:*`, `storage:*`, `d1:*`, `protect:*` 이벤트 발생)
@@ -264,7 +262,7 @@ await HtmlXL.db.transaction([
 적용되는 SQL 안전 가드:
 - **단일 구문 및 파라미터 바인딩 강제:** 위치 바인딩(`?`) 및 이름 바인딩(`{ ':id': 1 }`) 지원. `null`, 유한 `number`, `bigint`(64비트 정수 무손실), `string`, `Uint8Array`(`BLOB`) 허용. `undefined`, `NaN`, `Infinity`, 다중 세미콜론(`;`) 구문 차단.
 - **런타임 DDL / PRAGMA / 트랜잭션 제어 차단:** `CREATE`, `ALTER`, `DROP`, `PRAGMA`, `ATTACH`, `VACUUM`, `BEGIN`, `COMMIT`, `ROLLBACK`은 앱 쿼리 API에서 차단되며 `schema.sql`과 `migrations/`로만 관리됩니다.
-- **시스템 메타데이터 보호:** 세션 `TEMP TRIGGER`를 통해 `main.__htmlxl_meta`에 대한 직접 변경을 차단합니다.
+- **시스템 메타데이터 보호 및 타임아웃 종료:** `__htmlxl_*` 테이블 직접 읽기·쓰기를 차단(세션 `TEMP TRIGGER` 포함)하며, 응답 시간이 초과된 쿼리는 멈춘 Dedicated Worker를 즉시 종료(`WORKER_TERMINATED`)합니다.
 - **외래 키 무결성:** 초기화 및 `export()` 이후에도 `PRAGMA foreign_keys = ON`을 항상 유지·재적용합니다.
 
 ### 영속성 · Self-Save · 백업 · 복구 (`HtmlXL.storage`)
@@ -316,11 +314,11 @@ HtmlXL.storage.configure({ autosave: true, checkpointIntervalMs: 300000, autoSav
 
 ```js
 const env = HtmlXL.https.getInfo();
-// { protocol: 'https:', origin: 'https://...', isHttps: true, isLocalhost: false, isFile: false, isSecureContext: true, referrer: 'no-referrer' }
+// { protocol: 'https:', origin: 'https://...', isHttps: true, isLocalhost: false, isFile: false, isSecureContext: true }
 ```
 
-- **기본 출력 `dist/index.html`:** `<meta name="referrer">`와 HTML 이스케이프된 SEO / Open Graph `<meta>` 태그를 단일 `dist/index.html`에 포함합니다.
-- **Mixed Content 및 외부 manifest 차단:** 빌드 및 `htmlxl validate` 시 비보안 `http://` URL과 외부 `<link rel="manifest">` 참조를 차단합니다.
+- **기본 출력 `dist/index.html`:** `<meta name="referrer">`, CSP `upgrade-insecure-requests`, HTML 이스케이프된 SEO / Open Graph `<meta>` 태그를 단일 `dist/index.html`에 포함합니다.
+- **Mixed Content 및 외부 manifest 차단:** 빌드 및 `htmlxl validate` 시 비보안 `http://` · 프로토콜 상대 `//` URL과 외부 `<link rel="manifest">` 참조를 차단합니다.
 - **호스트 보안 헤더 강제 없음:** HSTS, `X-Content-Type-Options`, `frame-ancestors`용 `_headers` / `vercel.json` 파일 생성 여부는 사용자가 자유롭게 선택합니다(예시: [`docs/api/https.md`](docs/api/https.md)).
 - **`sqlite`와 상호 배제:** 정적 호스트에서는 호스팅된 HTML을 Self-Save로 덮어쓸 수 없으므로 원격 영속성이 필요할 때는 `--with https d1` 또는 `--with https protect d1`을 사용합니다.
 
@@ -329,13 +327,18 @@ const env = HtmlXL.https.getInfo();
 `--with d1` (`--with https d1`, `--with https protect d1`) 선택 시 활성화됩니다. 브라우저에서 원시 SQL이나 Cloudflare API 토큰을 직접 다루지 않고, **사용자 소유 Cloudflare Worker**와 액션 기반 RPC로 통신합니다:
 
 ```js
-// 런타임 인증 토큰 주입 (htmlxl.config.js에 API 토큰 하드코딩 금지)
+import { createD1Transport } from './d1/transport.js';
+
+// 전송 어댑터 설정 (브라우저 스토리지 토큰 대신 HttpOnly; Secure; SameSite=Strict 쿠키 권장)
 HtmlXL.d1.configure({
-	getToken: () => sessionStorage.getItem('session_token') || '',
+	transport: createD1Transport({
+		endpoint: 'https://api.example.workers.dev/d1',
+		credentials: 'include',
+	}),
 });
 
 // 이름 기반 도메인 액션 호출 (공백·세미콜론·원시 SQL 키워드 차단)
-const { rows } = await HtmlXL.d1.invoke('notes.list', { limit: 20 }, { idempotent: true });
+const { data } = await HtmlXL.d1.invoke('notes.list', { limit: 20 }, { mode: 'read' });
 
 // 원자적 배치 호출 (Worker 내부에서 env.DB.batch(...)로 처리)
 await HtmlXL.d1.batch([
@@ -343,34 +346,34 @@ await HtmlXL.d1.batch([
 	{ action: 'audit.log', payload: { action: 'upsert', id: 'n-1' } },
 ]);
 
-HtmlXL.d1.getStatus(); // { ready, endpoint, auth, timeoutMs, hasCustomTransport, lastError }
+HtmlXL.d1.getStatus(); // { configured, networkEnabled, allowedOrigins, busy, pendingCount, timeoutMs, lastError }
 ```
 
-- **네트워크 및 토큰 유출 차단:** `network.enabled: true` 및 `network.allowedOrigins`에 `d1.endpoint` origin 등록이 필수입니다. `api.cloudflare.com/client/v4/accounts/...` URL 및 비밀값 설정 키는 빌드·검증 시 차단됩니다.
-- **쓰기 타임아웃 정직성:** 멱등(`idempotent: true`) 요청 타임아웃은 `D1_TIMEOUT`, 변경 쓰기/`batch()` 타임아웃은 원격 커밋 여부를 알 수 없으므로 자동 재시도하지 않고 **`D1_UNCERTAIN_WRITE`** 를 발생시킵니다.
+- **네트워크 및 토큰 유출 차단:** `network.enabled: true` 및 `network.allowedOrigins`에 순수 `https://` Worker origin 등록이 필수입니다. `api.cloudflare.com/client/v4/accounts/...` URL 및 비밀값 설정 키는 빌드·검증·전송 단계에서 차단됩니다.
+- **쓰기 타임아웃 정직성:** 읽기(`mode: 'read'`) 요청 타임아웃은 `D1_TIMEOUT`, 변경 쓰기(`mode: 'write'`) 및 `batch()` 타임아웃·연결 끊김은 원격 커밋 여부를 알 수 없으므로 자동 재시도하지 않고 **`D1_UNCERTAIN_WRITE`** 를 발생시킵니다.
 - **클라이언트만 기본 스캐폴딩:** 참고용 Worker 파일은 사용자가 원할 때 `src/` 바깥(예: `worker/index.js`)에 두어 `dist/index.html` 번들에 포함되지 않도록 유지합니다. 자세한 내용: [`docs/api/d1.md`](docs/api/d1.md), [`docs/recipes/static-https-d1-worker.md`](docs/recipes/static-https-d1-worker.md).
 
 ### 클라이언트 암호화 (`HtmlXL.protect`)
 
 `--with sqlite protect` 또는 `--with https protect d1` 선택 시 활성화됩니다. 외부 암호화 라이브러리 없이 표준 브라우저 **Web Crypto (`crypto.subtle`)** 만 사용합니다:
 
-- **암호화 설계:** `PBKDF2-SHA-256` (`600,000`회, 16B salt)로 256-bit KEK를 유도해 무작위 256-bit DEK를 감싸고, 데이터는 `AES-256-GCM`(매 암호화마다 새 12B IV + `{ appId, scopeId, purpose, keyEpoch }` AAD 바인딩)으로 `HXLENC\x01` 포맷에 저장합니다. Web Crypto 미지원 환경에서는 평문 폴백 없이 즉시 실패(`PROTECT_CRYPTO_UNAVAILABLE`)합니다.
-- **로컬 `sqlite + protect` (3계층 무평문):** HTML 내장 `#htmlxl-database`(`data-encrypted="true"`), `IndexedDB` 체크포인트 스냅샷(`HXLENC-SNAP-1`), 브라우저 Draft(`HXLENC-DRAFT-1`) 3계층을 모두 암호화합니다. 잠금 상태에서는 잠금 해제 전까지 `HtmlXL.start({ mount })` 실행을 지연하며, 유휴 자동 잠금(기본 `autoLockMinutes: 0`), `changePassphrase()` 시 새 DEK + `keyEpoch` 회전, `keyEpoch` 충돌 복구, 암호화 백업 `HtmlXL.storage.import(file, { passphrase })`, `mode: 'optional'` 활성화 시 기존 평문 디스크 파일 경고를 제공합니다.
-- **빌드 시 초기 데이터 암호화 (`database.seed`):** `database.seed: './src/database/seed.sql'`을 지정하고 초기 암호를 환경 변수로 전달하면 빌드 시점에 `seed.sql`을 실행·암호화해 내장하며, `dist/<App>.html`에 평문 시드나 암호가 남지 않는지 자동 검증합니다:
+- **암호화 설계:** `PBKDF2-SHA-256` (`600,000`회 기본, 복호화 시 `100,000–5,000,000` 범위 강제, 16B+ salt)로 256-bit KEK를 유도해 무작위 256-bit DEK를 감싸고, 데이터는 `AES-256-GCM`(매 암호화마다 새 12B IV + `{ appId, scopeId, purpose, rawHeaderJson }` AAD 바인딩)으로 `HXLENC\x01` 포맷에 저장합니다. Web Crypto 미지원 환경에서는 평문 폴백 없이 즉시 실패(`PROTECT_CRYPTO_UNAVAILABLE`)합니다.
+- **로컬 `sqlite + protect` (3계층 무평문):** HTML 내장 `#htmlxl-database`(`data-encrypted="true"`), `IndexedDB` 체크포인트 스냅샷(`HXLENC-SNAP-1`), 브라우저 Draft(`HXLENC-DRAFT-1`, 평문 Draft 다운그레이드 거부) 3계층을 모두 암호화합니다. 잠금 상태에서는 잠금 해제 전까지 `HtmlXL.start({ mount })` 실행을 지연하며, 유휴 자동 잠금(기본 `autoLockMinutes: 0`), `changePassphrase()` 시 새 DEK + `keyEpoch` 회전, `keyEpoch` 충돌 복구, 암호화 백업 `HtmlXL.storage.import(file, { passphrase })`, `mode: 'optional'` 활성화 시 기존 평문 디스크 파일 경고를 제공합니다.
+- **빌드 시 초기 데이터 암호화 (`protect.seed`):** `protect.seed: './src/database/seed.sql'`을 지정하고 초기 암호를 환경 변수로 전달하면 빌드 시점에 `seed.sql`을 검증·실행·암호화해 내장하며, `dist/<App>.html`에 평문 시드나 암호가 남지 않는지 자동 검증합니다:
   ```powershell
   $env:HTMLXL_PROTECT_PASSPHRASE="initial-buyer-passphrase"
   npm run build
   Remove-Item Env:HTMLXL_PROTECT_PASSPHRASE
   ```
-- **원격 `d1 + protect` (Zero-Knowledge E2EE):** 잠금 해제 전까지 D1 호출을 `PROTECT_LOCKED`로 차단하며(`{ protected: false }`로 공개 키 번들 조회만 예외 허용), 브라우저 안에서만 암호화·복호화합니다:
+- **원격 `d1 + protect` (Zero-Knowledge E2EE):** 잠금 해제 전까지 D1 호출을 `PROTECT_LOCKED`로 차단하며(`{ protected: false }`로 인증된 키 번들 조회만 예외 허용), 브라우저 안에서만 암호화·복호화합니다:
   ```js
-  // 잠금 상태에서 공개 wrapped keyBundle만 조회 후 브라우저에서 잠금 해제
-  const { keyBundle } = await HtmlXL.d1.invoke('vault.getKeyBundle', {}, { idempotent: true, protected: false });
-  await HtmlXL.protect.unlockWithKeyBundle(keyBundle, userPassphrase);
+  // 잠금 상태에서 인증된 사용자의 wrapped keyBundle만 조회 후 브라우저에서 잠금 해제
+  const { data } = await HtmlXL.d1.invoke('vault.getKeyBundle', {}, { mode: 'read', protected: false });
+  await HtmlXL.protect.unlockWithKeyBundle(data.keyBundle, userPassphrase);
 
   // D1 전송 전 암호화 / 조회 후 브라우저 복호화
   const ciphertext = await HtmlXL.protect.encryptData({ title: '비밀 메모' }, { scopeId: 'notes' });
-  await HtmlXL.d1.invoke('notes.upsert', { id: 'n-1', ciphertext });
+  await HtmlXL.d1.invoke('notes.upsert', { id: 'n-1', ciphertext }, { mode: 'write' });
   const plain = await HtmlXL.protect.decryptData(ciphertext, { scopeId: 'notes' });
 
   // 암호 변경(DEK 회전) 또는 즉시 잠금(메모리 키 소거 및 SQLite Worker 종료)
@@ -435,6 +438,24 @@ HtmlXL은 브라우저 임시 반영과 실제 디스크 `.html` 파일 쓰기 �
 | **SQLite / Checkpoint 완료** | `db.run()` / `storage.checkpoint()` | Worker SQLite COMMIT + SHA-256 스냅샷을 `IndexedDB`에 보존 (`.html` 파일 미저장) | IDB 보존 확인된 작업만 정리 |
 | **파일 저장 완료 (`'saved'`)** | `storage.save()` / `saveAs()` | File System Access API 직접 쓰기 및 `writable.close()` 완료 확인 | 삭제 |
 | **다운로드 요청 (`'download-requested'`)** | `storage.download()` (또는 폴백) | 브라우저 다운로드 시작만 요청(실제 저장 위치/완료 여부는 브라우저가 미통보) | **유지** (복구 Draft 삭제 금지) |
+
+---
+
+## 보안 모델 (Security Model)
+
+### 프레임워크가 기본 강제하는 방어선
+- **SQL · XSS 방어 가드:** 단일 SQL 문장 강제, `__htmlxl_*` 읽기·쓰기 차단, 응답 시간 초과 시 SQLite Dedicated Worker 강제 종료, 소비자 `eslint.config.js` 기본 보안 규칙(`innerHTML`/`outerHTML`/`insertAdjacentHTML`/`document.write`, `eval`/`new Function`, `javascript:` URL, SQL 템플릿 문자열 보간 차단).
+- **단일 HTML CSP 및 무결성:** 기본 오프라인(`connect-src 'none'`), 인라인 스크립트/스타일 SHA-256 CSP 해시(`--with https` 시 `upgrade-insecure-requests` 포함), HTML5 `</script>` 및 `<!--` 탈출 이스케이프, 불변 초기 HTML 캡처, 비공개 내부 브릿지(전역 `Symbol.for` 미노출), 비실행 `storage.import()`의 스키마 `TRIGGER`/`VIEW` 검증 및 크기 상한.
+- **인증 암호화 (`--with protect`):** 무의존 Web Crypto(`PBKDF2-SHA-256` 60만 회 기본 / `10만–500만` 범위 강제 + `AES-256-GCM` + AAD), HTML·Snapshot·Draft 3계층 암호화, 평문 Draft 다운그레이드 거부, 암호 변경 시 DEK 전체 회전.
+
+### 배포 환경별 개발자 책임
+
+| 배포 환경 | 핵심 위협 경계 | 권장 보안 수칙 |
+|---|---|---|
+| **로컬 전용 (`file://`)** | Chrome/Edge는 모든 `file://` 파일이 `localStorage`/`IndexedDB`를 공유하며, 미암호화 HTML 파일은 디스크에서 평문 열람 가능. | 민감 데이터 앱은 `--with sqlite protect` 사용, DB 값은 `textContent`(리치 텍스트는 검증된 sanitizer)로 렌더링, `protect:locked` 이벤트 수신 시 복호화된 DOM 즉시 비우기. |
+| **정적 호스팅 (`https://`)** | `<meta>` CSP는 `frame-ancestors`·HSTS를 설정할 수 없고, 동일 오리진 하위 경로(`user.github.io/app1`·`/app2`)는 브라우저 저장소를 공유하며, 원격 D1 Worker는 다중 사용자 보안 경계임. | **독립 서브도메인**으로 배포하고, 호스트 HTTP 보안 헤더(`frame-ancestors 'none'`, `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Cross-Origin-Opener-Policy: same-origin`) 설정 및 Worker 측 세션 인증(`HttpOnly; Secure; SameSite=Strict` 쿠키 권장)·`Origin`/`Content-Type` CSRF 검증·`.bind()` 바인딩·`user_id` 테넌트 격리·Rate Limiting 적용. |
+
+세부 체크리스트와 레시피는 [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md), [`docs/CONVENTIONS.md`](docs/CONVENTIONS.md), [`docs/api/https.md`](docs/api/https.md), [`docs/api/protect.md`](docs/api/protect.md), [`docs/recipes/static-https-d1-worker.md`](docs/recipes/static-https-d1-worker.md)를 참고하세요.
 
 ---
 

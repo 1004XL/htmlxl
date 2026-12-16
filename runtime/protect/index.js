@@ -1,7 +1,7 @@
 import { ERROR_CODES, HtmlXLError } from '../core/errors.js';
-import { D1_GUARD_SYMBOL } from '../d1/index.js';
+import { setD1Guard } from '../d1/index.js';
 import { makeCheckpointKey } from '../draft/index.js';
-import { STORAGE_INTERNAL_SYMBOL } from '../selfsave/index.js';
+import { getStorageInternal } from '../selfsave/index.js';
 import {
 	assertWebCrypto,
 	base64ToBytes,
@@ -104,7 +104,7 @@ export function createProtectModule(options = {}) {
 			let autoLockMinutes = protectConfig.autoLockMinutes ?? 0;
 
 			const storageApi = context.getModuleApi('storage');
-			const storageInternal = storageApi?.[STORAGE_INTERNAL_SYMBOL] ?? null;
+			const storageInternal = getStorageInternal(storageApi);
 			const d1Api = context.getModuleApi('d1') ?? null;
 
 			const hasSqlite = Boolean(storageInternal);
@@ -277,7 +277,7 @@ export function createProtectModule(options = {}) {
 
 			// Wire lock guard into D1 if active (PR08)
 			if (hasD1) {
-				d1Api[D1_GUARD_SYMBOL](({ options: reqOpts }) => {
+				setD1Guard(d1Api, ({ options: reqOpts }) => {
 					if (reqOpts?.protected === false) return;
 					if (protectionEnabled && state !== 'unlocked') {
 						throw new HtmlXLError(
@@ -861,7 +861,11 @@ export function createProtectModule(options = {}) {
 						onUserActivity,
 					);
 					if (hasD1) {
-						d1Api[D1_GUARD_SYMBOL](null);
+						try {
+							setD1Guard(d1Api, null);
+						} catch {
+							// D1 may already have been disposed
+						}
 					}
 					session = null;
 					deferredMountRunner = null;
@@ -883,7 +887,9 @@ export {
 	ENVELOPE_MAGIC,
 	ENVELOPE_VERSION,
 	isHxlEncBytes,
+	MAX_PBKDF2_ITERATIONS,
 	MIN_PASSPHRASE_LENGTH,
+	MIN_PBKDF2_ITERATIONS,
 	parseEnvelopeHeader,
 	unlockKeySession,
 	validatePassphrase,

@@ -328,6 +328,7 @@ export function mountProtectSettings(root, options = {}) {
 				false,
 			);
 		} catch (err) {
+			clearSecrets();
 			const s = sanitizeErrorSummary(err);
 			setMessage(`${s.code}: ${s.message}`, true);
 		} finally {
@@ -361,6 +362,7 @@ export function mountProtectSettings(root, options = {}) {
 			clearSecrets();
 			setMessage(t('protect.settings.changedNotice'), false);
 		} catch (err) {
+			clearSecrets();
 			const s = sanitizeErrorSummary(err);
 			setMessage(`${s.code}: ${s.message}`, true);
 		} finally {
@@ -395,6 +397,7 @@ export function mountProtectSettings(root, options = {}) {
 			clearSecrets();
 			setMessage(t('protect.settings.disabledNotice'), false);
 		} catch (err) {
+			clearSecrets();
 			const s = sanitizeErrorSummary(err);
 			setMessage(`${s.code}: ${s.message}`, true);
 		} finally {

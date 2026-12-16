@@ -16,18 +16,24 @@ const STATELESS_FORBIDDEN_PATTERNS = [
 
 function scanTopLevelScripts(html) {
 	const scripts = [];
-	const openRegex = /<script\b([^>]*)>/gi;
+	const tokenRegex = /<!--|<script\b([^>]*)>/gi;
 	let pos = 0;
 	while (pos < html.length) {
-		openRegex.lastIndex = pos;
-		const openMatch = openRegex.exec(html);
-		if (!openMatch) break;
-		const contentStart = openMatch.index + openMatch[0].length;
+		tokenRegex.lastIndex = pos;
+		const match = tokenRegex.exec(html);
+		if (!match) break;
+		if (match[0] === '<!--') {
+			const commentEnd = html.indexOf('-->', match.index + 4);
+			if (commentEnd === -1) break;
+			pos = commentEnd + 3;
+			continue;
+		}
+		const contentStart = match.index + match[0].length;
 		const closeIndex = html
 			.toLowerCase()
 			.indexOf('</script>', contentStart);
 		if (closeIndex === -1) break;
-		const attrs = openMatch[1];
+		const attrs = match[1];
 		const body = html.slice(contentStart, closeIndex);
 		const getAttr = (name) => {
 			const m = new RegExp(`\\b${name}=["']([^"']+)["']`, 'i').exec(
@@ -36,7 +42,7 @@ function scanTopLevelScripts(html) {
 			return m ? m[1].trim() : '';
 		};
 		scripts.push({
-			start: openMatch.index,
+			start: match.index,
 			end: closeIndex + '</script>'.length,
 			attrs,
 			id: getAttr('id'),
@@ -194,6 +200,11 @@ export function validateArtifactHtml(html, expected = {}) {
 				'HTTPS artifact CSP must not allow insecure http:// origins (HT03).',
 			);
 		}
+		if (hasHttps && !/\bupgrade-insecure-requests\b/i.test(cspPolicy)) {
+			errors.push(
+				'HTTPS artifact CSP must include upgrade-insecure-requests (HT03).',
+			);
+		}
 		if (profile === 'stateful' || profile === 'document') {
 			if (!cspPolicy.includes('worker-src blob:')) {
 				errors.push(
@@ -247,9 +258,15 @@ export function validateArtifactHtml(html, expected = {}) {
 					`Inline style #${styleIndex} hash ${expectedStyleHash} is missing from CSP.`,
 				);
 			}
-			if (hasHttps && /url\(\s*["']?http:\/\//i.test(styleMatch[1])) {
+			if (
+				hasHttps &&
+				(/(?:url\(\s*["']?\s*(?:http:\/\/|\/\/))/i.test(styleMatch[1]) ||
+					/@import\s+(?:url\(\s*)?["']?\s*(?:https?:\/\/|\/\/)/i.test(
+						styleMatch[1],
+					))
+			) {
 				errors.push(
-					'HTTPS artifact inline CSS contains forbidden insecure http:// url() reference (Mixed Content).',
+					'HTTPS artifact inline CSS contains forbidden insecure http:// or external protocol-relative reference (Mixed Content).',
 				);
 			}
 		}
@@ -282,12 +299,12 @@ export function validateArtifactHtml(html, expected = {}) {
 			);
 		}
 		if (
-			/<(?:script|link|img|audio|video|source|iframe|embed|object|form|meta)\b[^>]*\b(?:src|href|data|action|content)\s*=\s*["']http:\/\//i.test(
+			/<(?:script|link|img|audio|video|source|iframe|embed|object|form|meta)\b[^>]*\b(?:src|href|data|action|content|srcset)\s*=\s*(?:["']\s*)?(?:http:\/\/|\/\/)/i.test(
 				htmlWithoutScriptBodies,
 			)
 		) {
 			errors.push(
-				'HTTPS artifact contains forbidden insecure http:// Mixed Content reference (HT03).',
+				'HTTPS artifact contains forbidden insecure http:// or protocol-relative Mixed Content reference (HT03).',
 			);
 		}
 	}
@@ -371,12 +388,20 @@ export function validateArtifactHtml(html, expected = {}) {
 		);
 	}
 	if (typeof expected.forbiddenSeedText === 'string') {
-		const nonEmptyLines = expected.forbiddenSeedText
-			.split(/\r?\n/)
-			.map((l) => l.trim())
-			.filter((l) => l.length >= 16 && !l.startsWith('--'));
-		for (const line of nonEmptyLines) {
-			if (html.includes(line)) {
+		const candidates = new Set();
+		for (const rawLine of expected.forbiddenSeedText.split(/\r?\n/)) {
+			const line = rawLine.trim();
+			if (line.length >= 8 && !line.startsWith('--')) {
+				candidates.add(line);
+			}
+			const literalRegex = /'([^']{8,})'/g;
+			let litMatch;
+			while ((litMatch = literalRegex.exec(rawLine)) !== null) {
+				candidates.add(litMatch[1]);
+			}
+		}
+		for (const token of candidates) {
+			if (html.includes(token)) {
 				errors.push(
 					'Build artifact leaked plaintext seed.sql content (PR05).',
 				);
@@ -386,12 +411,12 @@ export function validateArtifactHtml(html, expected = {}) {
 	}
 
 	if (
-		/<(?:img|audio|video|source|iframe|embed|object)\b[^>]*\b(?:src|data)\s*=\s*["']https?:\/\//i.test(
+		/<(?:img|audio|video|source|iframe|embed|object)\b[^>]*\b(?:src|data|srcset)\s*=\s*(?:["']\s*)?(?:https?:\/\/|\/\/)/i.test(
 			htmlWithoutScriptBodies,
 		)
 	) {
 		errors.push(
-			'Artifact contains forbidden external HTTP/HTTPS asset URL.',
+			'Artifact contains forbidden external HTTP/HTTPS or protocol-relative asset URL.',
 		);
 	}
 

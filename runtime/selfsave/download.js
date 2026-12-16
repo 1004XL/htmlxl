@@ -1,6 +1,23 @@
 import { ERROR_CODES, HtmlXLError } from '../core/errors.js';
 
+export function sanitizeDownloadFilename(filename) {
+	const withoutControls = Array.from(String(filename ?? ''))
+		.filter((ch) => {
+			const code = ch.charCodeAt(0);
+			return code >= 0x20 && code !== 0x7f;
+		})
+		.join('');
+	const raw = withoutControls
+		.replace(/[/\\<>:"|?*]+/g, '')
+		.replace(/\.\.+/g, '.')
+		.trim()
+		.replace(/^\.+/, '');
+	if (!raw) return 'Application.html';
+	return /\.html?$/i.test(raw) ? raw : `${raw}.html`;
+}
+
 export function triggerHtmlDownload(htmlString, filename, env = globalThis) {
+	const safeFilename = sanitizeDownloadFilename(filename);
 	const BlobCtor = env.Blob ?? globalThis.Blob;
 	const URLObj = env.URL ?? globalThis.URL;
 	const doc = env.document;
@@ -23,7 +40,7 @@ export function triggerHtmlDownload(htmlString, filename, env = globalThis) {
 	const objectUrl = URLObj.createObjectURL(blob);
 	const link = doc.createElement('a');
 	link.href = objectUrl;
-	link.download = filename;
+	link.download = safeFilename;
 	link.style.display = 'none';
 	(doc.body || doc.documentElement).append(link);
 	link.click();
@@ -40,7 +57,7 @@ export function triggerHtmlDownload(htmlString, filename, env = globalThis) {
 	return {
 		status: 'download-requested',
 		method: 'download',
-		filename,
+		filename: safeFilename,
 		byteLength: blob.size,
 	};
 }

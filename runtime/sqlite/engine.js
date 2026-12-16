@@ -124,7 +124,7 @@ export function createSqliteEngine(SQL) {
 		}
 	}
 
-	function validateTrustedDdlSql(targetDb, sql, label) {
+	function execValidatedTrustedDdl(targetDb, sql, label) {
 		if (typeof sql !== 'string' || sql.trim().length === 0) {
 			return;
 		}
@@ -158,6 +158,9 @@ export function createSqliteEngine(SQL) {
 					`${label} must not contain transaction control, ATTACH, or VACUUM statements.`,
 					{ module: 'sqlite' },
 				);
+			}
+			while (stmt.step()) {
+				// consume rows if any
 			}
 		}
 	}
@@ -213,6 +216,156 @@ export function createSqliteEngine(SQL) {
 		};
 	}
 
+	function canonicalizeSqliteDdl(sql) {
+		const input = String(sql || '');
+		let out = '';
+		let i = 0;
+		while (i < input.length) {
+			const ch = input[i];
+			const next = input[i + 1];
+			// Preserve single-quoted string literals verbatim
+			if (ch === "'") {
+				out += ch;
+				i += 1;
+				while (i < input.length) {
+					out += input[i];
+					if (input[i] === "'" && input[i + 1] === "'") {
+						out += input[i + 1];
+						i += 2;
+						continue;
+					}
+					if (input[i] === "'") {
+						i += 1;
+						break;
+					}
+					i += 1;
+				}
+				continue;
+			}
+			// Preserve double-quoted identifiers verbatim
+			if (ch === '"') {
+				out += ch;
+				i += 1;
+				while (i < input.length) {
+					out += input[i];
+					if (input[i] === '"' && input[i + 1] === '"') {
+						out += input[i + 1];
+						i += 2;
+						continue;
+					}
+					if (input[i] === '"') {
+						i += 1;
+						break;
+					}
+					i += 1;
+				}
+				continue;
+			}
+			// Strip -- line comments
+			if (ch === '-' && next === '-') {
+				i += 2;
+				while (i < input.length && input[i] !== '\n') i += 1;
+				out += ' ';
+				continue;
+			}
+			// Strip /* block comments */
+			if (ch === '/' && next === '*') {
+				i += 2;
+				while (
+					i < input.length &&
+					!(input[i] === '*' && input[i + 1] === '/')
+				) {
+					i += 1;
+				}
+				i += 2;
+				out += ' ';
+				continue;
+			}
+			out += ch.toUpperCase();
+			i += 1;
+		}
+		return out
+			.replace(/\s+/g, ' ')
+			.replace(/\s*;\s*$/, '')
+			.trim();
+	}
+
+	function extractTrustedTriggersAndViews(
+		trustedSchemaSql = '',
+		trustedMigrationSqls = [],
+	) {
+		const allowed = new Map();
+		const sources = [trustedSchemaSql, ...trustedMigrationSqls].filter(
+			(s) => typeof s === 'string' && s.trim().length > 0,
+		);
+		if (sources.length === 0) {
+			return allowed;
+		}
+		const refDb = new SQL.Database();
+		try {
+			for (const src of sources) {
+				try {
+					execValidatedTrustedDdl(refDb, src, 'trusted schema');
+				} catch {
+					// If schema.sql is already at latest version and older migrations alter existing columns,
+					// collect any triggers/views already created in refDb cleanly.
+				}
+			}
+			const rows = refDb.exec(
+				"SELECT type, name, sql FROM sqlite_master WHERE type IN ('trigger', 'view')",
+			);
+			for (const [rawType, rawName, rawSql] of rows[0]?.values ?? []) {
+				const type = String(rawType || '').toLowerCase();
+				const name = String(rawName || '').toLowerCase();
+				const canonical = canonicalizeSqliteDdl(rawSql);
+				if (canonical) {
+					allowed.set(`${type}:${name}`, canonical);
+				}
+			}
+		} finally {
+			refDb.close();
+		}
+		return allowed;
+	}
+
+	function verifyImportedTriggersAndViews(
+		opened,
+		trustedSchemaSql = '',
+		trustedMigrationSqls = [],
+	) {
+		const rows = opened.exec(
+			"SELECT type, name, sql FROM sqlite_master WHERE type IN ('trigger', 'view')",
+		);
+		const found = rows[0]?.values ?? [];
+		if (found.length === 0) {
+			return;
+		}
+		const allowed = extractTrustedTriggersAndViews(
+			trustedSchemaSql,
+			trustedMigrationSqls,
+		);
+		for (const [rawType, rawName, rawSql] of found) {
+			const type = String(rawType || '').toLowerCase();
+			const name = String(rawName || '').toLowerCase();
+			const key = `${type}:${name}`;
+			if (!allowed.has(key)) {
+				throw new HtmlXLError(
+					ERROR_CODES.DATA_CORRUPTED,
+					`Imported SQLite database contains untrusted ${type} "${rawName}".`,
+					{ module: 'sqlite' },
+				);
+			}
+			const actualCanonical = canonicalizeSqliteDdl(rawSql);
+			if (!actualCanonical || actualCanonical !== allowed.get(key)) {
+				throw new HtmlXLError(
+					ERROR_CODES.DATA_CORRUPTED,
+					`Imported SQLite database contains modified ${type} "${rawName}" that does not match app schema.`,
+					{ module: 'sqlite' },
+				);
+			}
+		}
+	}
+
 	function init({
 		mode = 'new',
 		bytes = null,
@@ -220,6 +373,9 @@ export function createSqliteEngine(SQL) {
 		schemaVersion = 1,
 		appId,
 		initialMeta = {},
+		verifyImportSafety = false,
+		trustedSchemaSql = '',
+		trustedMigrationSqls = [],
 	} = {}) {
 		if (db) {
 			db.close();
@@ -287,6 +443,13 @@ export function createSqliteEngine(SQL) {
 						{ module: 'sqlite' },
 					);
 				}
+				if (verifyImportSafety) {
+					verifyImportedTriggersAndViews(
+						opened,
+						trustedSchemaSql,
+						trustedMigrationSqls,
+					);
+				}
 				const userVersion = Number(
 					opened.exec('PRAGMA user_version')[0]?.values?.[0]?.[0] ??
 						0,
@@ -316,12 +479,10 @@ export function createSqliteEngine(SQL) {
 			);
 			installMetaGuards(created);
 
-			validateTrustedDdlSql(created, schemaSql, 'schema.sql');
-
 			created.run('BEGIN IMMEDIATE');
 			try {
 				if (schemaSql && schemaSql.trim().length > 0) {
-					created.run(schemaSql);
+					execValidatedTrustedDdl(created, schemaSql, 'schema.sql');
 				}
 				const metaDefaults = {
 					app_id: appId || 'unknown',
@@ -335,7 +496,12 @@ export function createSqliteEngine(SQL) {
 				}
 				created.run('COMMIT');
 			} catch (err) {
-				created.run('ROLLBACK');
+				try {
+					created.run('ROLLBACK');
+				} catch {
+					// ignore if already rolled back
+				}
+				if (err instanceof HtmlXLError) throw err;
 				throw new HtmlXLError(
 					ERROR_CODES.DB_INIT_FAILED,
 					`Failed to initialize SQLite schema: ${err.message}`,
@@ -371,6 +537,13 @@ export function createSqliteEngine(SQL) {
 			throw new HtmlXLError(
 				ERROR_CODES.DB_QUERY_FAILED,
 				`Read-only query API does not allow "${verb || 'UNKNOWN'}" statements.`,
+				{ module: 'sqlite' },
+			);
+		}
+		if (norm.toLowerCase().includes(RESERVED_PREFIX)) {
+			throw new HtmlXLError(
+				ERROR_CODES.DB_QUERY_FAILED,
+				`Direct access to reserved "${RESERVED_PREFIX}*" tables is forbidden.`,
 				{ module: 'sqlite' },
 			);
 		}
@@ -595,15 +768,13 @@ export function createSqliteEngine(SQL) {
 				{ module: 'sqlite' },
 			);
 		}
-		validateTrustedDdlSql(
-			targetDb,
-			sql,
-			`migration ${fromVersion}->${toVersion}`,
-		);
-
 		targetDb.run('BEGIN IMMEDIATE');
 		try {
-			targetDb.run(sql);
+			execValidatedTrustedDdl(
+				targetDb,
+				sql,
+				`migration ${fromVersion}->${toVersion}`,
+			);
 			const check = runIntegrityChecks(targetDb, { full: false });
 			if (!check.ok) {
 				throw new HtmlXLError(

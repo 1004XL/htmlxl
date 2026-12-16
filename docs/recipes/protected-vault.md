@@ -47,11 +47,11 @@ export default {
 	database: {
 		schema: './src/database/schema.sql',
 		migrations: './src/database/migrations',
-		seed: './src/database/seed.sql',
 	},
 	protect: {
 		mode: 'required',
-		autoLockMinutes: 0, // Optional: user can enable idle auto-lock in settings
+		autoLockMinutes: 0, // Optional: set > 0 or let users configure idle auto-lock in settings
+		seed: './src/database/seed.sql',
 	},
 	network: {
 		enabled: false,
@@ -79,6 +79,11 @@ mountProtectGate(document.querySelector('#gate-host'));
 mountRecoveryControls(document.querySelector('#recovery-host'));
 mountSystemError(document.querySelector('#error-host'));
 
+// Clear decrypted DOM content immediately whenever the vault locks
+HtmlXL.events.addEventListener('protect:locked', () => {
+	document.querySelector('#vault-list')?.replaceChildren();
+});
+
 await HtmlXL.start({
 	async mount(app) {
 		mountSaveControls(document.querySelector('#save-controls'));
@@ -101,7 +106,7 @@ await HtmlXL.start({
 
 ## 4. Build with `HTMLXL_PROTECT_PASSPHRASE`
 
-When `database.seed` is configured with `protect`, supply the initial passphrase via environment variable (never hardcode it in `htmlxl.config.js`):
+When `protect.seed` is configured with `protect`, supply the initial passphrase via environment variable (never hardcode it in `htmlxl.config.js`):
 
 ```bash
 # PowerShell:

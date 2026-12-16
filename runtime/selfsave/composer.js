@@ -96,19 +96,25 @@ export function composeSelfSavedHtml(
 
 function scanTopLevelScripts(html) {
 	const scripts = [];
-	const openRegex = /<script\b([^>]*)>/gi;
+	const tokenRegex = /<!--|<script\b([^>]*)>/gi;
 	const closeLiteral = '</' + 'script>';
 	let pos = 0;
 	while (pos < html.length) {
-		openRegex.lastIndex = pos;
-		const openMatch = openRegex.exec(html);
-		if (!openMatch) break;
-		const contentStart = openMatch.index + openMatch[0].length;
+		tokenRegex.lastIndex = pos;
+		const match = tokenRegex.exec(html);
+		if (!match) break;
+		if (match[0] === '<!--') {
+			const commentEnd = html.indexOf('-->', match.index + 4);
+			if (commentEnd === -1) break;
+			pos = commentEnd + 3;
+			continue;
+		}
+		const contentStart = match.index + match[0].length;
 		const closeIndex = html
 			.toLowerCase()
 			.indexOf(closeLiteral, contentStart);
 		if (closeIndex === -1) break;
-		const attrs = openMatch[1];
+		const attrs = match[1];
 		const getAttr = (name) => {
 			const m = new RegExp(`\\b${name}=["']([^"']+)["']`, 'i').exec(
 				attrs,
@@ -116,7 +122,7 @@ function scanTopLevelScripts(html) {
 			return m ? m[1].trim() : '';
 		};
 		scripts.push({
-			start: openMatch.index,
+			start: match.index,
 			end: closeIndex + closeLiteral.length,
 			id: getAttr('id'),
 			state: getAttr('data-state'),
@@ -153,7 +159,16 @@ export function extractExternalHtmlDataBlock(htmlText, env = globalThis) {
 				{ module: 'selfsave' },
 			);
 		}
-		const manifest = JSON.parse(manifests[0].textContent || '{}');
+		let manifest;
+		try {
+			manifest = JSON.parse(manifests[0].textContent || '{}');
+		} catch (err) {
+			throw new HtmlXLError(
+				ERROR_CODES.DATA_CORRUPTED,
+				`External HTML contains malformed #htmlxl-manifest JSON: ${err.message}`,
+				{ module: 'selfsave', cause: err },
+			);
+		}
 		const dbSlot = dbSlots[0];
 		return {
 			manifest,
@@ -176,7 +191,16 @@ export function extractExternalHtmlDataBlock(htmlText, env = globalThis) {
 			{ module: 'selfsave' },
 		);
 	}
-	const manifest = JSON.parse(manifestMatches[0].body);
+	let manifest;
+	try {
+		manifest = JSON.parse(manifestMatches[0].body);
+	} catch (err) {
+		throw new HtmlXLError(
+			ERROR_CODES.DATA_CORRUPTED,
+			`External HTML contains malformed #htmlxl-manifest JSON: ${err.message}`,
+			{ module: 'selfsave', cause: err },
+		);
+	}
 	const dbBlock = dbMatches[0];
 	return {
 		manifest,

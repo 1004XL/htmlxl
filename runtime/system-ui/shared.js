@@ -197,7 +197,7 @@ export function sanitizeErrorSummary(err) {
 	const compact = rawMsg
 		.replace(/\s+/g, ' ')
 		.replace(
-			/\b(?:SELECT|INSERT|UPDATE|DELETE)\b[\s\S]*/i,
+			/\b(?:SELECT|INSERT|UPDATE|DELETE|REPLACE|WITH|PRAGMA|CREATE|ALTER|DROP|ATTACH|DETACH|VACUUM)\b[\s\S]*/i,
 			'[SQL redacted]',
 		)
 		.slice(0, 220);

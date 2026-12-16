@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, resolve } from 'node:path';
+import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
 	ERROR_CODES,
@@ -62,6 +62,20 @@ function readConsumerAppVersion(projectRoot) {
 	} catch {
 		return null;
 	}
+}
+
+function resolvePathInsideRoot(projectRoot, rawRelPath, fieldName) {
+	const rootAbs = resolve(projectRoot);
+	const candidate = resolve(rootAbs, String(rawRelPath ?? ''));
+	const rel = relative(rootAbs, candidate);
+	if (rel.startsWith('..') || isAbsolute(rel)) {
+		throw new HtmlXLError(
+			ERROR_CODES.CONFIG_INVALID,
+			`Configuration field "${fieldName}" must resolve inside the project root, got "${rawRelPath}".`,
+			{ module: 'vite' },
+		);
+	}
+	return candidate;
 }
 
 function defaultOutputFilename(appName) {
@@ -164,7 +178,11 @@ export function resolveBuildConfig(rawConfig, options = {}) {
 	if (config.profile === 'stateful') {
 		const schemaRel =
 			config.database?.schema ?? './src/database/schema.sql';
-		const schemaAbs = resolve(projectRoot, schemaRel);
+		const schemaAbs = resolvePathInsideRoot(
+			projectRoot,
+			schemaRel,
+			'database.schema',
+		);
 		if (!existsSync(schemaAbs)) {
 			throw new HtmlXLError(
 				ERROR_CODES.CONFIG_INVALID,
@@ -176,7 +194,13 @@ export function resolveBuildConfig(rawConfig, options = {}) {
 
 		const migrationsRel =
 			config.database?.migrations ?? './src/database/migrations';
-		migrations = loadMigrations(resolve(projectRoot, migrationsRel));
+		migrations = loadMigrations(
+			resolvePathInsideRoot(
+				projectRoot,
+				migrationsRel,
+				'database.migrations',
+			),
+		);
 		if (migrations.length > 0) {
 			schemaVersion = migrations[migrations.length - 1].toVersion;
 		}
@@ -209,7 +233,11 @@ export function resolveBuildConfig(rawConfig, options = {}) {
 
 	let seedSql = null;
 	if (hasProtect && config.protect?.seed) {
-		const seedAbs = resolve(projectRoot, config.protect.seed);
+		const seedAbs = resolvePathInsideRoot(
+			projectRoot,
+			config.protect.seed,
+			'protect.seed',
+		);
 		if (!existsSync(seedAbs)) {
 			throw new HtmlXLError(
 				ERROR_CODES.CONFIG_INVALID,

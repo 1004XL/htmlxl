@@ -82,7 +82,12 @@ export function decodeDraftParams(encoded) {
 	if (encoded.kind === 'object' && encoded.entries) {
 		const out = {};
 		for (const [k, v] of Object.entries(encoded.entries)) {
-			out[k] = decodeValue(v);
+			Object.defineProperty(out, k, {
+				value: decodeValue(v),
+				writable: true,
+				enumerable: true,
+				configurable: true,
+			});
 		}
 		return out;
 	}

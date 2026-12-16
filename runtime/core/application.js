@@ -7,7 +7,7 @@ import { ERROR_CODES, HtmlXLError, toHtmlXLError } from './errors.js';
 import { LIFECYCLE_STATUS } from './lifecycle.js';
 import { resolveModules } from './modules.js';
 
-const HTMLXL_META_SYMBOL = Symbol.for('htmlxl.runtime.meta');
+const runtimeMetaMap = new WeakMap();
 
 function createRegistrationSignature(info, resolvedModules) {
 	return `${info.appId}|${info.appVersion}|${info.profile}|${resolvedModules
@@ -458,15 +458,14 @@ export function createCoreRuntime(options = {}) {
 			enumerable: true,
 			configurable: false,
 		},
-		[HTMLXL_META_SYMBOL]: {
-			value: Object.freeze({
-				signature: createRegistrationSignature(info, resolvedModules),
-			}),
-			writable: false,
-			enumerable: false,
-			configurable: false,
-		},
 	});
+
+	runtimeMetaMap.set(
+		runtime,
+		Object.freeze({
+			signature: createRegistrationSignature(info, resolvedModules),
+		}),
+	);
 
 	return runtime;
 }
@@ -483,7 +482,10 @@ export function registerGlobalHtmlXL(options = {}, targetGlobal = globalThis) {
 		targetGlobal.HtmlXL !== undefined
 	) {
 		const existing = targetGlobal.HtmlXL;
-		const existingMeta = existing?.[HTMLXL_META_SYMBOL];
+		const existingMeta =
+			existing && typeof existing === 'object'
+				? runtimeMetaMap.get(existing)
+				: null;
 		if (existingMeta && existingMeta.signature === nextSignature) {
 			return existing;
 		}

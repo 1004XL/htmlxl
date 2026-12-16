@@ -335,20 +335,37 @@ export function createPersistenceStore({
 			draftMedium = 'none';
 		}
 		if (activeCryptoCodec && activeCryptoCodec.isActive()) {
-			if (lsJournal?.encrypted) {
-				try {
-					lsJournal = await activeCryptoCodec.decryptDraft(lsJournal);
-				} catch {
+			if (lsJournal) {
+				if (lsJournal.encrypted === true) {
+					try {
+						lsJournal =
+							await activeCryptoCodec.decryptDraft(lsJournal);
+					} catch {
+						lsJournal = null;
+					}
+				} else {
+					// PR04: Refuse plaintext draft downgrade when encryption is active
 					lsJournal = null;
 				}
 			}
-			if (idbJournal?.encrypted) {
-				try {
-					idbJournal =
-						await activeCryptoCodec.decryptDraft(idbJournal);
-				} catch {
+			if (idbJournal) {
+				if (idbJournal.encrypted === true) {
+					try {
+						idbJournal =
+							await activeCryptoCodec.decryptDraft(idbJournal);
+					} catch {
+						idbJournal = null;
+					}
+				} else {
 					idbJournal = null;
 				}
+			}
+		} else {
+			if (lsJournal?.encrypted === true) {
+				lsJournal = null;
+			}
+			if (idbJournal?.encrypted === true) {
+				idbJournal = null;
 			}
 		}
 		return { lsJournal, idbJournal };

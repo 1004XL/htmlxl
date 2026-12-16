@@ -4,7 +4,8 @@
 - **Single standalone HTML output:** No external JS chunks, CSS files, fonts, WASM files, or source maps in `dist/`.
 - **Explicit profile and modules:** Stateless apps cannot declare `database` or `persistence` config and must produce zero SQLite/WASM/Worker code in `dist/`.
 - **Offline by default:** `network.enabled` defaults to `false`; enabling network requires explicit bare HTTPS origins without wildcards in `network.allowedOrigins`.
-- **SQL safety:** Single SQL statement per call, parameterized bindings only, no user DDL/PRAGMA/transaction control, and no direct writes to `__htmlxl_*` tables.
+- **SQL safety:** Single SQL statement per call, parameterized bindings only (SQL template interpolation flagged by ESLint), no user DDL/PRAGMA/transaction control, no direct reads or writes to `__htmlxl_*` tables, and Worker termination on query timeout.
+- **XSS & DOM safety:** Consumer `eslint.config.js` bans `eval`, `new Function`, `javascript:` URLs, `innerHTML`/`outerHTML` assignment, `insertAdjacentHTML`, and `document.write`/`writeln`. Built artifacts enforce strict SHA-256 CSP and immutable initial HTML source capture.
 - **Persistence honesty:** `db.run()` commits to SQLite only; `download()` emits `'download-requested'` only; only confirmed `writable.close()` emits `'saved'`.
 
 ## Development Conventions

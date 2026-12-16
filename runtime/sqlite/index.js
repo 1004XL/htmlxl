@@ -2,7 +2,7 @@ import { ERROR_CODES, HtmlXLError } from '../core/errors.js';
 import { createSqliteWorkerClient } from './client.js';
 import { assertSqliteHeader, base64ToBytes, bytesToBase64 } from './codec.js';
 
-export const SQLITE_INTERNAL_SYMBOL = Symbol.for('htmlxl.sqlite.internal');
+const sqliteInternals = new WeakMap();
 
 export function createSqliteModule({
 	createWorker,
@@ -121,9 +121,10 @@ export function createSqliteModule({
 				},
 			};
 
-			// Internal non-enumerable bridge for official persistence/recovery modules only
-			Object.defineProperty(publicApi, SQLITE_INTERNAL_SYMBOL, {
-				value: Object.freeze({
+			// Internal module-private bridge (WeakMap, invisible on HtmlXL.db) for official persistence/recovery modules only
+			sqliteInternals.set(
+				publicApi,
+				Object.freeze({
 					client,
 					getInitResult: () => initResult,
 					setInitResult: (next) => {
@@ -146,16 +147,14 @@ export function createSqliteModule({
 					schemaSql,
 					schemaVersion,
 				}),
-				writable: false,
-				enumerable: false,
-				configurable: false,
-			});
+			);
 
 			Object.freeze(publicApi);
 
 			return {
 				api: publicApi,
 				async dispose() {
+					sqliteInternals.delete(publicApi);
 					writeInterceptor = null;
 					accessGuard = null;
 					terminatedListeners = [];
@@ -167,7 +166,8 @@ export function createSqliteModule({
 }
 
 export function getSqliteInternal(dbApi) {
-	const internal = dbApi?.[SQLITE_INTERNAL_SYMBOL];
+	const internal =
+		dbApi && typeof dbApi === 'object' ? sqliteInternals.get(dbApi) : null;
 	if (!internal) {
 		throw new HtmlXLError(
 			ERROR_CODES.MODULE_NOT_FOUND,

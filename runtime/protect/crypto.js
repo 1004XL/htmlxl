@@ -6,7 +6,12 @@ export const ENVELOPE_MAGIC = new Uint8Array([
 ]); // "HXLENC"
 export const ENVELOPE_VERSION = 0x01;
 export const DEFAULT_PBKDF2_ITERATIONS = 600_000;
+export const MIN_PBKDF2_ITERATIONS = 100_000;
+export const MAX_PBKDF2_ITERATIONS = 5_000_000;
 export const MIN_PASSPHRASE_LENGTH = 8;
+const MIN_SALT_BYTES = 16;
+const GCM_IV_BYTES = 12;
+const WRAPPED_DEK_BYTES = 48; // 32B AES-256 key + 16B GCM auth tag
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
@@ -98,10 +103,14 @@ export async function createKeySession(
 ) {
 	const cryptoObj = assertWebCrypto(env);
 	validatePassphrase(passphrase, { requireMinLength: true });
-	if (!Number.isInteger(iterations) || iterations < 1000) {
+	if (
+		!Number.isInteger(iterations) ||
+		iterations < MIN_PBKDF2_ITERATIONS ||
+		iterations > MAX_PBKDF2_ITERATIONS
+	) {
 		throw new HtmlXLError(
 			ERROR_CODES.CONFIG_INVALID,
-			'PBKDF2 iterations must be an integer >= 1000.',
+			`PBKDF2 iterations must be an integer between ${MIN_PBKDF2_ITERATIONS} and ${MAX_PBKDF2_ITERATIONS}.`,
 			{ module: 'protect' },
 		);
 	}
@@ -162,6 +171,12 @@ export async function unlockKeySession(
 		typeof keyBundle !== 'object' ||
 		keyBundle.kdf !== 'PBKDF2-SHA256' ||
 		!Number.isInteger(keyBundle.iterations) ||
+		keyBundle.iterations < MIN_PBKDF2_ITERATIONS ||
+		keyBundle.iterations > MAX_PBKDF2_ITERATIONS ||
+		typeof keyBundle.salt !== 'string' ||
+		typeof keyBundle.wrapIv !== 'string' ||
+		typeof keyBundle.wrappedDek !== 'string' ||
+		typeof keyBundle.keyEpoch !== 'string' ||
 		!keyBundle.salt ||
 		!keyBundle.wrapIv ||
 		!keyBundle.wrappedDek ||
@@ -169,7 +184,7 @@ export async function unlockKeySession(
 	) {
 		throw new HtmlXLError(
 			ERROR_CODES.DATA_CORRUPTED,
-			'Invalid or malformed protect KeyBundle.',
+			'Invalid, weak, or malformed protect KeyBundle.',
 			{ module: 'protect' },
 		);
 	}
@@ -177,6 +192,17 @@ export async function unlockKeySession(
 	const salt = base64ToBytes(keyBundle.salt);
 	const wrapIv = base64ToBytes(keyBundle.wrapIv);
 	const wrappedDek = base64ToBytes(keyBundle.wrappedDek);
+	if (
+		salt.byteLength < MIN_SALT_BYTES ||
+		wrapIv.byteLength !== GCM_IV_BYTES ||
+		wrappedDek.byteLength !== WRAPPED_DEK_BYTES
+	) {
+		throw new HtmlXLError(
+			ERROR_CODES.DATA_CORRUPTED,
+			'Malformed protect KeyBundle cryptographic parameter length.',
+			{ module: 'protect' },
+		);
+	}
 	const kek = await deriveKek(
 		passphrase,
 		salt,
@@ -363,6 +389,13 @@ export async function decryptEnvelope(
 	}
 	const { header, rawHeaderJson, ciphertext } =
 		parseEnvelopeHeader(envelopeBytes);
+	if (header.cipher !== 'AES-256-GCM') {
+		throw new HtmlXLError(
+			ERROR_CODES.DATA_CORRUPTED,
+			`Unsupported encrypted envelope cipher "${String(header.cipher)}".`,
+			{ module: 'protect' },
+		);
+	}
 	if (header.purpose !== purpose) {
 		throw new HtmlXLError(
 			ERROR_CODES.DATA_CORRUPTED,
@@ -378,6 +411,13 @@ export async function decryptEnvelope(
 		);
 	}
 	const iv = base64ToBytes(header.iv);
+	if (iv.byteLength !== GCM_IV_BYTES) {
+		throw new HtmlXLError(
+			ERROR_CODES.DATA_CORRUPTED,
+			'Encrypted envelope IV length must be 12 bytes for AES-256-GCM.',
+			{ module: 'protect' },
+		);
+	}
 	const aad = buildEnvelopeAad(
 		appId,
 		scopeId ?? header.scopeId ?? '',
@@ -474,7 +514,18 @@ export async function decryptDraftJournal(
 	{ appId, documentId, env = globalThis } = {},
 ) {
 	if (!record || record.encrypted !== true) {
-		return record;
+		throw new HtmlXLError(
+			ERROR_CODES.DATA_CORRUPTED,
+			'Refusing to decrypt unencrypted draft record while protect is active.',
+			{ module: 'protect' },
+		);
+	}
+	if (record.format !== 'HXLENC-DRAFT-1') {
+		throw new HtmlXLError(
+			ERROR_CODES.DATA_CORRUPTED,
+			`Unsupported encrypted draft format "${String(record.format)}".`,
+			{ module: 'protect' },
+		);
 	}
 	const cryptoObj = assertWebCrypto(env);
 	if (!session?.dekKey) {
@@ -492,6 +543,13 @@ export async function decryptDraftJournal(
 		);
 	}
 	const iv = base64ToBytes(record.iv);
+	if (iv.byteLength !== GCM_IV_BYTES) {
+		throw new HtmlXLError(
+			ERROR_CODES.DATA_CORRUPTED,
+			'Encrypted draft IV length must be 12 bytes for AES-256-GCM.',
+			{ module: 'protect' },
+		);
+	}
 	const ciphertext = base64ToBytes(record.ciphertext);
 	const aad = textEncoder.encode(
 		`${appId}\0${documentId}\0draft\0${record.keyEpoch}`,

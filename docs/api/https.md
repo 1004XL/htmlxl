@@ -19,7 +19,7 @@ export default {
 		filename: 'index.html', // Default when 'https' is enabled
 	},
 	https: {
-		referrer: 'no-referrer', // Default; optional strict referrer policy
+		referrer: 'strict-origin-when-cross-origin', // Default (set 'no-referrer' for stricter privacy)
 		meta: {
 			description: 'Single-file static HTTPS web app built with HtmlXL.',
 			canonical: 'https://example.com/', // Must be https://
@@ -56,26 +56,28 @@ const info = HtmlXL.https.getInfo();
 //   isLocalhost: false,        // true on localhost / 127.0.0.1 / [::1]
 //   isFile: false,             // true on file:
 //   isSecureContext: true,     // Boolean(globalThis.isSecureContext)
-//   referrer: 'no-referrer',
 // }
 ```
 
 ## Build & Validator Guarantees
 
-- Emits `<meta name="referrer" content="...">` and HTML-escaped SEO / Open Graph `<meta>` tags from `https.meta`.
-- Blocks **Mixed Content** (`http://` URLs in `<link>`, `<script>`, `<img>`, `<meta>`, or `https.meta`) and external `<link rel="manifest">` references at build and `htmlxl validate` time.
+- Emits `<meta name="referrer" content="...">`, `upgrade-insecure-requests` in CSP, and HTML-escaped SEO / Open Graph `<meta>` tags from `https.meta`.
+- Blocks **Mixed Content** (`http://` and protocol-relative `//` URLs in `<link>`, `<script>`, `<img>`, `srcset`, `<meta>`, inline CSS `url()`/`@import`, or `https.meta`) and external `<link rel="manifest">` references at build and `htmlxl validate` time.
 - Keeps `network.enabled: false` by default (`connect-src 'none'`); external HTTPS origins must still be explicitly allowlisted in `network.allowedOrigins`.
 
-## Optional Static Host HTTP Security Headers
+## Optional Static Host HTTP Security Headers & Origin Isolation
 
-Meta CSP tags inside HTML cannot enforce HTTP-only response headers such as `Strict-Transport-Security` (HSTS), `X-Content-Type-Options`, or `frame-ancestors`. Adding host header files is **entirely optional** and not required by HtmlXL; if you deploy to a static host, you may add a host-native header configuration yourself:
+- **Dedicated origin recommended:** Deploy hosted HtmlXL apps on their own origin/subdomain (e.g. `my-app.pages.dev` or `app.example.com`) rather than shared-origin subpaths (e.g. `username.github.io/app1` and `/app2`), because browsers share `localStorage`, `sessionStorage`, `IndexedDB`, and cookies across paths on the same origin.
+- **HTTP response headers:** Meta CSP tags inside HTML cannot enforce HTTP-only response headers such as `Strict-Transport-Security` (HSTS), `X-Content-Type-Options`, `Cross-Origin-Opener-Policy`, `Permissions-Policy`, or `frame-ancestors` (clickjacking defense). Adding host header files is optional and not required by HtmlXL, but strongly recommended for public HTTPS deployments:
 
 - **Cloudflare Pages / Netlify (`_headers` in your publish directory):**
   ```text
   /*
     Strict-Transport-Security: max-age=31536000; includeSubDomains
     X-Content-Type-Options: nosniff
-    Referrer-Policy: no-referrer
+    Referrer-Policy: strict-origin-when-cross-origin
+    Cross-Origin-Opener-Policy: same-origin
+    Permissions-Policy: camera=(), microphone=(), geolocation=()
     Content-Security-Policy: frame-ancestors 'none'
   ```
 - **Vercel (`vercel.json`):**
@@ -90,7 +92,15 @@ Meta CSP tags inside HTML cannot enforce HTTP-only response headers such as `Str
   					"value": "max-age=31536000; includeSubDomains"
   				},
   				{ "key": "X-Content-Type-Options", "value": "nosniff" },
-  				{ "key": "Referrer-Policy", "value": "no-referrer" }
+  				{
+  					"key": "Referrer-Policy",
+  					"value": "strict-origin-when-cross-origin"
+  				},
+  				{ "key": "Cross-Origin-Opener-Policy", "value": "same-origin" },
+  				{
+  					"key": "Content-Security-Policy",
+  					"value": "frame-ancestors 'none'"
+  				}
   			]
   		}
   	]

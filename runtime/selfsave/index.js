@@ -24,12 +24,19 @@ import {
 } from './composer.js';
 import { triggerHtmlDownload } from './download.js';
 import {
+	CAPTURE_GLOBAL_KEY,
 	getInitialHtmlSource,
 	readEmbeddedDatabaseBlock,
 	readManifestBlock,
 } from './source.js';
 
-export const STORAGE_INTERNAL_SYMBOL = Symbol.for('htmlxl.storage.internal');
+const storageInternals = new WeakMap();
+
+export function getStorageInternal(storageApi) {
+	return storageApi && typeof storageApi === 'object'
+		? (storageInternals.get(storageApi) ?? null)
+		: null;
+}
 
 function resolveInitialDocumentId({ appId, buildId, env }) {
 	const key = `htmlxl:${appId}:initial-doc:${buildId || 'default'}`;
@@ -89,9 +96,17 @@ export function createPersistenceModule({
 			let directSaveHandler = null;
 			let activeDocumentId = null;
 
-			const resolveSource = () =>
+			const capturedInitialSource =
 				typeof initialHtmlSource === 'string'
 					? initialHtmlSource
+					: typeof env?.[CAPTURE_GLOBAL_KEY] === 'string' &&
+						  env[CAPTURE_GLOBAL_KEY].trim().length > 0
+						? env[CAPTURE_GLOBAL_KEY]
+						: null;
+
+			const resolveSource = () =>
+				typeof capturedInitialSource === 'string'
+					? capturedInitialSource
 					: getInitialHtmlSource(env);
 
 			function assertSessionOpen() {
@@ -502,6 +517,7 @@ export function createPersistenceModule({
 
 				backupCtrl = createBackupController({
 					storageInternal: internalBridge,
+					schemaSql,
 					migrations,
 					schemaVersion,
 					onDetachHandle: () => fsWriter.detachHandle(),
@@ -688,43 +704,41 @@ export function createPersistenceModule({
 				},
 			};
 
-			Object.defineProperty(publicApi, STORAGE_INTERNAL_SYMBOL, {
-				value: {
-					...internalBridge,
-					get fsWriter() {
-						return fsWriter;
-					},
-					get backupCtrl() {
-						return backupCtrl;
-					},
-					isLockedOnBoot,
-					isSessionOpen: () => sessionOpen,
-					resolveInitialDocumentId: () =>
-						resolveInitialDocumentId({
-							appId,
-							buildId: manifest.buildId,
-							env,
-						}).documentId,
-					setProtectBridge(bridge) {
-						protectBridge = bridge;
-						if (store && bridge?.createStoreCryptoCodec) {
-							store.setCryptoCodec(
-								bridge.createStoreCryptoCodec(activeDocumentId),
-							);
-						}
-					},
-					openSession,
-					lockSession,
-					rewriteBrowserStorageForProtectionChange,
+			Object.freeze(publicApi);
+
+			storageInternals.set(publicApi, {
+				...internalBridge,
+				get fsWriter() {
+					return fsWriter;
 				},
-				writable: false,
-				enumerable: false,
-				configurable: false,
+				get backupCtrl() {
+					return backupCtrl;
+				},
+				isLockedOnBoot,
+				isSessionOpen: () => sessionOpen,
+				resolveInitialDocumentId: () =>
+					resolveInitialDocumentId({
+						appId,
+						buildId: manifest.buildId,
+						env,
+					}).documentId,
+				setProtectBridge(bridge) {
+					protectBridge = bridge;
+					if (store && bridge?.createStoreCryptoCodec) {
+						store.setCryptoCodec(
+							bridge.createStoreCryptoCodec(activeDocumentId),
+						);
+					}
+				},
+				openSession,
+				lockSession,
+				rewriteBrowserStorageForProtectionChange,
 			});
 
 			return {
 				api: publicApi,
 				async dispose() {
+					storageInternals.delete(publicApi);
 					sessionOpen = false;
 					fsWriter?.dispose();
 					recovery?.dispose();

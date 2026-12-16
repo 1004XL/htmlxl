@@ -40,6 +40,9 @@ async function handleRequest(type, payload = {}) {
 				schemaVersion: payload.schemaVersion,
 				appId: payload.appId,
 				initialMeta: payload.initialMeta,
+				verifyImportSafety: Boolean(payload.verifyImportSafety),
+				trustedSchemaSql: payload.trustedSchemaSql,
+				trustedMigrationSqls: payload.trustedMigrationSqls,
 			});
 			return { result, transfer: [] };
 		}

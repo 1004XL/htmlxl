@@ -23,6 +23,37 @@ function toPosixImportPath(absPath) {
 	return absPath.replaceAll('\\', '/');
 }
 
+function execValidatedSeedSql(db, sql, label) {
+	if (typeof sql !== 'string' || sql.trim().length === 0) return;
+	const it = db.iterateStatements(sql);
+	for (const stmt of it) {
+		const norm = stmt.getNormalizedSQL();
+		if (norm.toLowerCase().includes('__htmlxl_')) {
+			it.return?.();
+			throw new HtmlXLError(
+				ERROR_CODES.DB_INIT_FAILED,
+				`${label} must not reference reserved "__htmlxl_*" tables or objects.`,
+				{ module: 'protect' },
+			);
+		}
+		if (
+			/^(?:PRAGMA|BEGIN|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE|ATTACH|DETACH|VACUUM)(?![A-Z0-9_])/.test(
+				norm,
+			)
+		) {
+			it.return?.();
+			throw new HtmlXLError(
+				ERROR_CODES.DB_INIT_FAILED,
+				`${label} must not contain PRAGMA, transaction control, ATTACH, or VACUUM statements.`,
+				{ module: 'protect' },
+			);
+		}
+		while (stmt.step()) {
+			// execute validated statement so subsequent statements see created tables
+		}
+	}
+}
+
 async function buildEncryptedSeedDatabase(res, options = {}) {
 	const passphrase =
 		options.protectPassphrase ?? process.env.HTMLXL_PROTECT_PASSPHRASE;
@@ -40,10 +71,10 @@ async function buildEncryptedSeedDatabase(res, options = {}) {
 	try {
 		db.run('PRAGMA foreign_keys = ON;');
 		if (res.schemaSql && res.schemaSql.trim()) {
-			db.run(res.schemaSql);
+			execValidatedSeedSql(db, res.schemaSql, 'schema.sql');
 		}
 		if (res.seedSql && res.seedSql.trim()) {
-			db.run(res.seedSql);
+			execValidatedSeedSql(db, res.seedSql, 'seed.sql');
 		}
 
 		const documentId = `doc-${randomUUID()}`;
@@ -262,16 +293,20 @@ export function htmlxl(rawConfig, options = {}) {
 				function htmlxlDirectionsGuard(req, res, next) {
 					const rawUrl = (req.url || '').split('?')[0];
 					let decoded = rawUrl;
-					try {
-						decoded = decodeURIComponent(rawUrl);
-					} catch {
-						// keep raw
+					for (let i = 0; i < 2; i += 1) {
+						try {
+							const nextDecoded = decodeURIComponent(decoded);
+							if (nextDecoded === decoded) break;
+							decoded = nextDecoded;
+						} catch {
+							break;
+						}
 					}
-					if (
-						decoded === '/directions' ||
-						decoded.startsWith('/directions/') ||
-						decoded.includes('/directions/')
-					) {
+					const normalized = decoded
+						.replaceAll('\\', '/')
+						.toLowerCase();
+					const segments = normalized.split('/').filter(Boolean);
+					if (segments.includes('directions')) {
 						res.statusCode = 403;
 						res.setHeader(
 							'Content-Type',

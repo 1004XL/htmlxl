@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { ERROR_CODES, HtmlXLError } from '../../runtime/core/index.js';
 
 export const CAPTURE_SCRIPT =
-	'(function(){var dt=document.doctype?"<!doctype "+document.doctype.name+">\\n":"<!doctype html>\\n";window.__HTMLXL_INITIAL_SOURCE__=dt+document.documentElement.outerHTML+"\\n";})();';
+	'(function(){var dt=document.doctype?"<!doctype "+document.doctype.name+">\\n":"<!doctype html>\\n";Object.defineProperty(window,"__HTMLXL_INITIAL_SOURCE__",{value:dt+document.documentElement.outerHTML+"\\n",writable:false,enumerable:false,configurable:false});})();';
 
 export function sha256Csp(content) {
 	const hash = createHash('sha256').update(content, 'utf8').digest('base64');
@@ -19,7 +19,16 @@ export function escapeJsonForScript(obj) {
 }
 
 export function escapeInlineScriptBody(jsCode) {
-	return jsCode.replace(/<\/(script)/gi, '<\\/$1');
+	// Break both </script and HTML5 script-data-escaped <!-- sequences safely for JS strings, regexes, and comments
+	return jsCode
+		.replace(/<\/(script)/gi, '<\\/$1')
+		.replace(/<!--/g, '\\x3c!--');
+}
+
+export function escapePlainTextScriptBody(text) {
+	return String(text)
+		.replace(/<\/(script)/gi, '<\\/$1')
+		.replace(/<!--/g, '< !--');
 }
 
 export function escapeInlineStyleBody(cssCode) {
@@ -69,6 +78,7 @@ export function buildCspPolicy({
 	scriptHashes,
 	styleHashes,
 	isStateful = false,
+	hasHttps = false,
 	usesDataImages = false,
 	usesDataFonts = false,
 	usesDataMedia = false,
@@ -87,6 +97,10 @@ export function buildCspPolicy({
 		"frame-src 'none'",
 		isStateful ? 'worker-src blob:' : "worker-src 'none'",
 	];
+
+	if (hasHttps) {
+		directives.push('upgrade-insecure-requests');
+	}
 
 	if (usesDataImages) {
 		directives.push('img-src data:');
@@ -165,23 +179,24 @@ export function composeStandaloneHtml({
 		scriptHashes.push(sha256Csp(safeCapture));
 	}
 
+	const hasHttps =
+		Array.isArray(config.modules) && config.modules.includes('https');
+
 	const cspPolicy = buildCspPolicy({
 		config,
 		scriptHashes,
 		styleHashes: safeCss ? [sha256Csp(safeCss)] : [],
 		isStateful,
+		hasHttps,
 		usesDataImages,
 		usesDataFonts,
 		usesDataMedia,
 	});
 
-	const hasHttps =
-		Array.isArray(config.modules) && config.modules.includes('https');
-
 	const headLines = [
 		'  <meta charset="utf-8">',
 		'  <meta name="viewport" content="width=device-width, initial-scale=1">',
-		`  <meta http-equiv="Content-Security-Policy" content="${cspPolicy}">`,
+		`  <meta http-equiv="Content-Security-Policy" content="${escapeHtmlText(cspPolicy)}">`,
 	];
 
 	if (hasHttps) {
@@ -253,7 +268,7 @@ export function composeStandaloneHtml({
 	}
 	if (licenseNotice) {
 		bodyLines.push(
-			`<script id="htmlxl-licenses" type="text/plain">${escapeInlineScriptBody(licenseNotice)}</script>`,
+			`<script id="htmlxl-licenses" type="text/plain">${escapePlainTextScriptBody(licenseNotice)}</script>`,
 		);
 	}
 	bodyLines.push(`<script type="module">${safeJs}</script>`);

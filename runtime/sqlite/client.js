@@ -108,14 +108,10 @@ export function createSqliteWorkerClient({
 			const id = nextId++;
 			const timer = setTimeout(() => {
 				if (!pending.has(id)) return;
-				pending.delete(id);
-				// Timeout does NOT cancel in-flight SQL; report uncertain state (DB07/RC06)
-				reject(
-					new HtmlXLError(
-						ERROR_CODES.WORKER_TERMINATED,
-						`SQLite Worker request "${type}" timed out after ${requestTimeoutMs}ms (execution outcome uncertain).`,
-						{ module: 'sqlite' },
-					),
+				// Terminate hung Worker immediately to prevent runaway CPU/DoS queries (e.g. recursive CTE)
+				// while still reporting uncertain execution outcome for any in-flight write (DB07/RC06).
+				handleFatalWorkerError(
+					`SQLite Worker request "${type}" timed out after ${requestTimeoutMs}ms (worker terminated; execution outcome uncertain).`,
 				);
 			}, requestTimeoutMs);
 

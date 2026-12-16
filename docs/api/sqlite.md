@@ -20,7 +20,8 @@ All queries run sequentially (FIFO) inside a Dedicated Web Worker using `sql.js`
 - **Single statement only:** Semicolon-stacked multi-statement SQL is rejected.
 - **Read-only enforcement:** `all`/`get`/`scalar` reject write verbs and run under `PRAGMA query_only = ON`.
 - **No user DDL/PRAGMA/tx control:** `CREATE`, `ALTER`, `DROP`, `PRAGMA`, `ATTACH`, `VACUUM`, `BEGIN`, `COMMIT`, `ROLLBACK` are rejected by runtime query APIs (use `schema.sql` and `migrations/`).
-- **System metadata protection:** Direct writes to `main.__htmlxl_meta` are blocked by session `TEMP TRIGGER` guards.
+- **System metadata protection:** Direct reads and writes to `__htmlxl_*` tables are blocked by query guards, and `main.__htmlxl_meta` mutations are additionally guarded by session `TEMP TRIGGER`s.
+- **Runaway query timeout:** Timed-out Worker requests terminate the hung Dedicated Worker (`WORKER_TERMINATED`) to prevent CPU DoS; recovery never auto-replays uncertain writes.
 - **Foreign keys:** `PRAGMA foreign_keys = ON` is active throughout the session and re-asserted after exports.
 
 ## Persistence Boundary

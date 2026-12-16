@@ -87,7 +87,12 @@ export function normalizeSqlValue(value) {
 export function normalizeSqlRow(row) {
 	const out = {};
 	for (const [key, val] of Object.entries(row)) {
-		out[key] = normalizeSqlValue(val);
+		Object.defineProperty(out, key, {
+			value: normalizeSqlValue(val),
+			writable: true,
+			enumerable: true,
+			configurable: true,
+		});
 	}
 	return out;
 }

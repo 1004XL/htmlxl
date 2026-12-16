@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { isAbsolute, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
 	validateArtifactHtml,
@@ -54,11 +54,22 @@ export async function runValidateCommand(
 	}
 
 	const config = await loadOptionalProjectConfig(cwd);
+	let forbiddenSeedText;
+	if (typeof config?.protect?.seed === 'string' && config.protect.seed.trim()) {
+		const rootAbs = resolve(cwd);
+		const seedAbs = resolve(rootAbs, config.protect.seed.trim());
+		const rel = relative(rootAbs, seedAbs);
+		if (!rel.startsWith('..') && !isAbsolute(rel) && existsSync(seedAbs)) {
+			forbiddenSeedText = readFileSync(seedAbs, 'utf8');
+		}
+	}
+
 	const configOpts = config
 		? {
 				profile: config.profile,
 				appId: config.app?.id,
 				networkEnabled: Boolean(config.network?.enabled),
+				...(forbiddenSeedText ? { forbiddenSeedText } : {}),
 			}
 		: {};
 
@@ -94,6 +105,9 @@ export async function runValidateCommand(
 			appId: configOpts.appId ?? inferred.appId,
 			networkEnabled:
 				configOpts.networkEnabled ?? inferred.networkEnabled ?? false,
+			...(configOpts.forbiddenSeedText
+				? { forbiddenSeedText: configOpts.forbiddenSeedText }
+				: {}),
 		});
 	}
 

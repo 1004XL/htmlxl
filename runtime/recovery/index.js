@@ -107,8 +107,10 @@ export function createRecoveryController({
 	}
 
 	async function handleWorkerTerminated(error) {
-		// RC06: Stop writes immediately; attempt at most 1 automatic restart & safe recovery
+		// RC06: Stop writes immediately; yield one microtask so in-flight coordinator catch handlers
+		// finish marking timed-out/failed writes as UNCERTAIN before inspecting the journal!
 		coordinator.markWriteRestricted(true);
+		await Promise.resolve();
 
 		const journalSnapshot = coordinator.getJournalSnapshot();
 		const hasUncertain = journalSnapshot.entries.some(

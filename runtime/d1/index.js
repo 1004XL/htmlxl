@@ -1,6 +1,19 @@
 import { ERROR_CODES, HtmlXLError } from '../core/errors.js';
 
-export const D1_GUARD_SYMBOL = Symbol.for('htmlxl.d1.setGuard');
+const d1GuardSetters = new WeakMap();
+
+export function setD1Guard(d1Api, fn) {
+	const setter =
+		d1Api && typeof d1Api === 'object' ? d1GuardSetters.get(d1Api) : null;
+	if (!setter) {
+		throw new HtmlXLError(
+			ERROR_CODES.MODULE_NOT_FOUND,
+			'Internal D1 guard bridge is unavailable.',
+			{ module: 'd1' },
+		);
+	}
+	setter(fn);
+}
 
 const ACTION_NAME_REGEX = /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/;
 const STANDALONE_SQL_CONTROL_REGEX =
@@ -334,25 +347,20 @@ export function createD1Module(options = {}) {
 				});
 			}
 
-			const api = {
+			const api = Object.freeze({
 				configure,
 				invoke,
 				batch,
 				getStatus,
-			};
-			Object.defineProperty(api, D1_GUARD_SYMBOL, {
-				value(fn) {
-					guardFn = typeof fn === 'function' ? fn : null;
-				},
-				writable: false,
-				enumerable: false,
-				configurable: false,
 			});
-			Object.freeze(api);
+			d1GuardSetters.set(api, (fn) => {
+				guardFn = typeof fn === 'function' ? fn : null;
+			});
 
 			return {
 				api,
 				dispose() {
+					d1GuardSetters.delete(api);
 					transport = null;
 					guardFn = null;
 					pendingCount = 0;

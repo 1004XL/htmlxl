@@ -22,8 +22,8 @@
 ## Backup, Import & Restore
 - `await HtmlXL.storage.backup(options?)`: Triggers a standalone HTML backup download marked with `data-backup="true"` (`<Name>-backup-rN.html`). Never marks the main file `'saved'` or replaces the active file handle.
 - `await HtmlXL.storage.import(fileOrHtmlText, options?)` / `HtmlXL.storage.restore(...)`:
-  - Extracts `#htmlxl-database` without executing external HTML scripts or inserting into the live DOM.
-  - Validates `appId`, SQLite header, integrity, and runs sequential migrations if needed; rolls back to the prior active DB on any failure.
+  - Extracts `#htmlxl-database` without executing external HTML scripts or inserting into the live DOM, enforcing a default 100 MiB size cap (`options.maxBytes`).
+  - Validates `appId`, SQLite header, integrity, untrusted/modified `TRIGGER` and `VIEW` objects against app `schema.sql`/migrations, and runs sequential migrations if needed; rolls back to the prior active DB on any failure.
   - Saves a pre-import snapshot of the current active DB to `IndexedDB`.
   - Defaults to `{ mode: 'independent' }` (allocates fresh `documentId` + `lineageId` and detaches the active file handle). `{ mode: 'replace', confirmReplace: true }` replaces the active document under a fresh `lineageId`.
 

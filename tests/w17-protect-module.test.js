@@ -50,7 +50,7 @@ import {
 import { runCli } from '../cli/index.js';
 
 const ROOT = process.cwd();
-const TEST_ITERATIONS = 2000; // Fast PBKDF2 iterations for unit tests (production default 600,000 verified separately!)
+const TEST_ITERATIONS = 100_000; // Minimum OWASP PBKDF2 floor for fast unit tests (production default 600,000 verified separately!)
 
 function makeInProcessWorkerFactory(SQL) {
 	return () => {

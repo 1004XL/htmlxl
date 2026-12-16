@@ -22,7 +22,7 @@ import {
 	HtmlXLError,
 	LIFECYCLE_STATUS,
 } from '../runtime/core/index.js';
-import { createD1Module, D1_GUARD_SYMBOL } from '../runtime/d1/index.js';
+import { createD1Module, setD1Guard } from '../runtime/d1/index.js';
 import { createHttpsModule } from '../runtime/https/index.js';
 import {
 	htmlxl,
@@ -235,7 +235,7 @@ test('W16 runtime/d1 enforces network policy, domain-action validation, error co
 	);
 
 	// Guard hook (used by W17 protect) blocks protected requests cleanly
-	app.d1[D1_GUARD_SYMBOL](({ options }) => {
+	setD1Guard(app.d1, ({ options }) => {
 		if (options?.protected !== false) {
 			throw new HtmlXLError('PROTECT_LOCKED', 'Vault is locked', {
 				module: 'protect',

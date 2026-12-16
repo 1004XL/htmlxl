@@ -6,6 +6,8 @@ import { extractExternalHtmlDataBlock } from '../selfsave/composer.js';
 import { triggerHtmlDownload } from '../selfsave/download.js';
 import { assertSqliteHeader, base64ToBytes } from '../sqlite/codec.js';
 
+export const MAX_IMPORT_HTML_BYTES = 100 * 1024 * 1024; // 100 MiB safety cap against OOM imports
+
 function makeBackupFilename(outputFilename, revision) {
 	const base = String(outputFilename || 'Application.html').replace(
 		/\.html?$/i,
@@ -16,6 +18,7 @@ function makeBackupFilename(outputFilename, revision) {
 
 export function createBackupController({
 	storageInternal,
+	schemaSql = '',
 	migrations = [],
 	schemaVersion = 1,
 	onDetachHandle = null,
@@ -62,6 +65,21 @@ export function createBackupController({
 			);
 		}
 
+		const maxBytes =
+			Number.isInteger(options.maxBytes) && options.maxBytes > 0
+				? options.maxBytes
+				: MAX_IMPORT_HTML_BYTES;
+		if (
+			typeof fileOrText?.size === 'number' &&
+			fileOrText.size > maxBytes
+		) {
+			throw new HtmlXLError(
+				ERROR_CODES.DATA_CORRUPTED,
+				`Imported HTML file exceeds maximum allowed size (${maxBytes} bytes).`,
+				{ module: 'backup' },
+			);
+		}
+
 		const htmlText =
 			typeof fileOrText === 'string'
 				? fileOrText
@@ -72,6 +90,13 @@ export function createBackupController({
 			throw new HtmlXLError(
 				ERROR_CODES.DATA_CORRUPTED,
 				'storage.import() requires an HTML File, Blob, or string.',
+				{ module: 'backup' },
+			);
+		}
+		if (htmlText.length > maxBytes) {
+			throw new HtmlXLError(
+				ERROR_CODES.DATA_CORRUPTED,
+				`Imported HTML content exceeds maximum allowed size (${maxBytes} bytes).`,
 				{ module: 'backup' },
 			);
 		}
@@ -139,7 +164,7 @@ export function createBackupController({
 			// Best effort if IDB unavailable
 		}
 
-		// Load imported DB in Worker and run integrity + sequential migration checks
+		// Load imported DB in Worker and run integrity, untrusted trigger/view, and sequential migration checks
 		let initRes;
 		let migrationResult;
 		try {
@@ -148,6 +173,9 @@ export function createBackupController({
 				bytes: importedBytes,
 				appId,
 				schemaVersion,
+				verifyImportSafety: true,
+				trustedSchemaSql: schemaSql,
+				trustedMigrationSqls: migrations.map((m) => m.sql),
 			});
 
 			migrationResult = await runSchemaMigrations({
